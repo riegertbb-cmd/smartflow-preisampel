@@ -364,6 +364,17 @@ Under **Who can be at home** you choose persons, trackers or switches. If everyo
 or the “Away (holiday)” switch is on – those days stay out of the normal profile, and the estimate uses the
 consumption of an empty house (estimated from the night hours at first).
 
+### Switches in the card
+
+In the card's simulator, below the buttons, there is a box “Automatic upkeep”. For valley discount, peak markup,
+profit margin and base load it shows the current value, the suggestion and an “Auto” switch each, plus the switch
+“Away (holiday)”. Below each value you see what applies: suggestion only, collecting data (so many more days), paused
+after a change by hand, or when it was last changed.
+
+Important: the sliders above belong to the simulation and only take effect with “Apply to BSFAI”. The switches in the
+box take effect at once. They are the same switches as on the traffic light's device page. Minimum gain and largest
+step per run are still set there. To hide the box, switch it off in the card settings (in YAML `show_auto: false`).
+
 ## Please note
 
 - **Dependence on BSFAI:** the price traffic light reads BSFAI's entities and re-implements its formulas. A BSFAI update

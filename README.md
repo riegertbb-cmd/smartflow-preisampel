@@ -370,6 +370,18 @@ Unter **Wer zu Hause sein kann** wählst du Personen, Tracker oder Schalter. Sin
 oder ist der Schalter „Abwesend (Urlaub)“ an –, zählen diese Tage nicht ins normale Profil, und die Schätzung
 rechnet mit dem Verbrauch eines leeren Hauses (anfangs aus den Nachtstunden geschätzt).
 
+### Schalter in der Karte
+
+Im Simulator der Karte steht unter den Knöpfen der Kasten „Automatische Pflege“. Er zeigt für Talpreis-Abschlag,
+Peakpreis-Aufschlag, Gewinnmarge und Grundlast den jetzigen Wert, den Vorschlag und je einen Schalter „Auto“, dazu
+den Schalter „Abwesend (Urlaub)“. Darunter steht je Wert, was gerade gilt: nur Vorschlag, sammelt Daten (noch so viele
+Tage), pausiert nach einer Änderung von Hand, oder wann zuletzt geändert wurde.
+
+Wichtig: Die Schieber darüber gehören zur Simulation und wirken erst mit „In BSFAI übernehmen“. Die Schalter im Kasten
+wirken sofort. Es sind dieselben Schalter wie auf der Geräteseite der Preisampel. Mindestgewinn und größter Schritt je
+Lauf stellst du weiterhin dort ein. Wer den Kasten nicht möchte, schaltet ihn in den Karteneinstellungen aus
+(„Schalter der Autooptimierung im Simulator anzeigen“, in YAML `show_auto: false`).
+
 ## Bitte beachten
 
 - **Abhängigkeit von BSFAI:** Die Preisampel liest die Entities von BSFAI und baut deren Formeln nach. Ein BSFAI-Update
