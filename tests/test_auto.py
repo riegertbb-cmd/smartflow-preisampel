@@ -108,6 +108,10 @@ async def test_runs_once_per_new_prices():
     await cycle(hass, a, data)
     a.on_update(data, {}, NOW + timedelta(minutes=15))
     assert hass.tasks == []  # dieselbe Vorschau: kein neuer Lauf
+    a.on_update(data, {"house_load": "sensor.house"}, NOW + timedelta(minutes=15))
+    assert len(hass.tasks) == 1  # nur das Verbrauchsprofil auffrischen
+    await hass.tasks.pop()
+    assert a._data["run_at"] == NOW.isoformat()
     data["ladder"]["start"] = (NOW.replace(hour=0) + timedelta(days=1)).isoformat()
     a.on_update(data, {}, NOW + timedelta(days=1))
     assert len(hass.tasks) == 1

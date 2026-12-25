@@ -80,6 +80,7 @@ class Auto:
                              ("last_written", {}), ("pause_until", {})):
             self._data.setdefault(key, default)
         self.suggestion = self._data.get("suggestion")
+        self.status = self._data.get("status", self.status)
         self.flags.update({key: bool(value) for key, value in (self._data.get("flags") or {}).items() if key in self.flags})
         self.min_gain = float(self._data.get("min_gain", DEFAULT_MIN_GAIN))
 
@@ -151,10 +152,10 @@ class Auto:
     async def _refresh_profile(self, config: dict[str, Any], now: datetime) -> None:
         if self._profile_at is not None and now - self._profile_at < PROFILE_REFRESH:
             return
-        self._profile_at = now
         house = config.get(CONF_HOUSE_LOAD)
         if not house:
             return
+        self._profile_at = now
         exclude = list(config.get(CONF_LOAD_EXCLUDE) or [])
         try:
             from homeassistant.components.recorder import get_instance
@@ -201,9 +202,13 @@ class Auto:
         last_run = dt_util.parse_datetime(self._data.get("run_at") or "")
         new_prices = last_end is None or end - last_end >= timedelta(hours=12)
         stale = last_run is None or now - last_run >= timedelta(hours=24)
-        if new_prices or (stale and end > now):
+        optimize = new_prices or (stale and end > now)
+        # Das Profil auch ohne neuen Lauf frisch halten - die Karte rechnet damit
+        profile_due = bool(config.get(CONF_HOUSE_LOAD)) and (
+            self._profile_at is None or now - self._profile_at >= PROFILE_REFRESH)
+        if optimize or profile_due:
             self._running = True
-            self.hass.async_create_task(self._run(config, end, now), f"{DOMAIN} autooptimierung")
+            self.hass.async_create_task(self._run(config, end, now, optimize), f"{DOMAIN} autooptimierung")
 
     def _current(self, key: str) -> float | None:
         entity_id = self.data.get("entities", {}).get(NUMBERS[key])
@@ -256,16 +261,18 @@ class Auto:
             return None
 
     # ---------- ein Lauf ----------
-    async def _run(self, config: dict[str, Any], end: datetime, now: datetime) -> None:
+    async def _run(self, config: dict[str, Any], end: datetime, now: datetime, optimize: bool = True) -> None:
         try:
             await self._refresh_profile(config, now)
-            await self._suggest(end, now)
-            await self._apply(now)
+            if optimize:
+                await self._suggest(end, now)
+                await self._apply(now)
         except Exception as err:  # noqa: BLE001
             self.status = "error"
             self.coordinator.note(logging.ERROR, f"Autooptimierung: {type(err).__name__}: {err}")
         finally:
             self._running = False
+            self._data["status"] = self.status
             self._save()
             async_dispatcher_send(self.hass, signal(self.entry_id))
 
@@ -276,7 +283,7 @@ class Auto:
         absent = self.absent(now)
         base_target = self.profile.base_load(absent)
         suggestion: dict[str, Any] = {
-            "time": now.isoformat(timespec="seconds"), "until": end.isoformat(timespec="minutes"),
+            "time": now.isoformat(timespec="seconds"), "until": dt_util.as_local(end).isoformat(timespec="minutes"),
             "absent": absent, "base_load": None if base_target is None else round(base_target),
         }
         self._data["horizon"] = end.isoformat()
