@@ -368,8 +368,17 @@ consumption of an empty house (estimated from the night hours at first).
 
 In the card's simulator, below the buttons, there is a box “Automatic upkeep”. For valley discount, peak markup,
 profit margin and base load it shows the current value, the suggestion and an “Auto” switch each, plus the switch
-“Away (holiday)”. Below each value you see what applies: suggestion only, collecting data (so many more days), paused
-after a change by hand, or when it was last changed.
+“Away (holiday)”. Below each value you see what applies: suggestion only, from when the traffic light
+applies it itself, paused after a change by hand, or when it was last changed.
+
+The suggestion for discount, markup and margin always fits the current prices and can be used at once. The 14 days of
+observation are only a waiting period before the traffic light changes anything itself; they do not enter the calculation.
+“Collecting data” appears only for the base load while there is no consumption profile yet.
+
+If a suggestion differs from the value in BSFAI, the button “Copy to simulation” appears. It puts the suggestions for
+discount, markup and margin into the sliders and changes nothing else. They reach BSFAI like any simulation only with
+“Apply to BSFAI”. Taking over exactly the suggestion this way causes no pause, and for the margin no new lower limit.
+The base load has no slider: set it with its “Auto” switch or at the regulator in BSFAI.
 
 Important: the sliders above belong to the simulation and only take effect with “Apply to BSFAI”. The switches in the
 box take effect at once: when switched on, the traffic light recalculates right away and applies that one value if

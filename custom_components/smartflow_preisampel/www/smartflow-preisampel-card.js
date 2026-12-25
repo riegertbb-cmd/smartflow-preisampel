@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.2.0.10";
+const PA_VERSION = "2.2.0.11";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 // Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
@@ -70,10 +70,16 @@ const PA_TEXT = {
     auto_base_load: "Grundlast", auto_away: "Abwesend (Urlaub)",
     auto_confirm: (name) => `„${name}“ künftig automatisch pflegen? Die Preisampel ändert den Wert dann selbst in Battery SmartFlow AI.`,
     auto_failed: "Der Schalter ließ sich nicht umstellen.",
+    auto_adopt: "In Simulation übernehmen",
+    auto_adopt_title: "Setzt die Vorschläge für Talpreis-Abschlag, Peakpreis-Aufschlag und Gewinnmarge in die Schieber. BSFAI ändert sich erst mit „In BSFAI übernehmen“.",
+    auto_adopt_note: "Vorschlag in die Schieber gesetzt. Wirkt erst nach „In BSFAI übernehmen“.",
+    auto_adopt_load: "Die Grundlast hat keinen Schieber und bleibt, wie sie ist.",
     auto_row: {
       off: () => "nur Vorschlag",
       paused: (date) => `pausiert bis ${date}, weil der Wert von Hand geändert wurde`,
       collecting: (left, date) => `sammelt Daten, noch ${left === 1 ? "1 Tag" : `${left} Tage`}${date ? ` (ab etwa ${date})` : ""}`,
+      observing: (left, date) => `Vorschlag gilt für die aktuellen Preise; selbst übernommen wird ${date ? `ab etwa ${date}` : "später"} (noch ${left === 1 ? "1 Tag" : `${left} Tage`} Beobachtung)`,
+      observing_load: (left, date) => `Vorschlag aus dem bisherigen Verlauf; selbst übernommen wird ${date ? `ab etwa ${date}` : "später"} (noch ${left === 1 ? "1 Tag" : `${left} Tage`} Beobachtung)`,
       active: () => "wird automatisch gepflegt",
       same: () => "wird automatisch gepflegt, der Wert passt gerade",
       no_gain: (money) => `eingeschaltet, heute aber kein Gewinn über ${money}`,
@@ -88,7 +94,7 @@ const PA_TEXT = {
     auto_status: {
       waiting: "Wartet auf neue Preise.", missing: "Es fehlen noch Werte von BSFAI.", flat: "Fester Preis – nichts zu optimieren.",
       error: "Die letzte Berechnung ist fehlgeschlagen.", suggesting: "Rechnet Vorschläge, ändert nichts.",
-      collecting: "Sammelt Daten, ändert noch nichts.", active: "Pflegt die eingeschalteten Werte selbst.",
+      collecting: "Rechnet Vorschläge. Selbst übernommen wird erst nach der Beobachtungszeit.", active: "Pflegt die eingeschalteten Werte selbst.",
     },
     auto_note: (d, m, g, gain) => `Autooptimierung: Vorschlag Talpreis-Abschlag ${d} %, Peakpreis-Aufschlag ${m} %, Gewinnmarge ${g} % (≈ ${gain} mehr als jetzt).`,
     auto_state: {
@@ -155,10 +161,16 @@ const PA_TEXT = {
     auto_base_load: "Base load", auto_away: "Away (holiday)",
     auto_confirm: (name) => `Keep “${name}” up to date automatically from now on? The traffic light will then change the value in Battery SmartFlow AI itself.`,
     auto_failed: "The switch could not be changed.",
+    auto_adopt: "Copy to simulation",
+    auto_adopt_title: "Puts the suggestions for valley discount, peak markup and profit margin into the sliders. BSFAI changes only with “Apply to BSFAI”.",
+    auto_adopt_note: "Suggestion put into the sliders. Takes effect only after “Apply to BSFAI”.",
+    auto_adopt_load: "The base load has no slider and stays as it is.",
     auto_row: {
       off: () => "suggestion only",
       paused: (date) => `paused until ${date} because the value was changed by hand`,
       collecting: (left, date) => `collecting data, ${left === 1 ? "1 more day" : `${left} more days`}${date ? ` (from about ${date})` : ""}`,
+      observing: (left, date) => `suggestion fits the current prices; applied by itself ${date ? `from about ${date}` : "later"} (${left === 1 ? "1 more day" : `${left} more days`} of observation)`,
+      observing_load: (left, date) => `suggestion from the history so far; applied by itself ${date ? `from about ${date}` : "later"} (${left === 1 ? "1 more day" : `${left} more days`} of observation)`,
       active: () => "kept up to date automatically",
       same: () => "kept up to date automatically, the value fits right now",
       no_gain: (money) => `switched on, but no gain above ${money} today`,
@@ -173,7 +185,7 @@ const PA_TEXT = {
     auto_status: {
       waiting: "Waiting for new prices.", missing: "Values from BSFAI are still missing.", flat: "Fixed price – nothing to optimise.",
       error: "The last calculation failed.", suggesting: "Calculates suggestions, changes nothing.",
-      collecting: "Collecting data, changes nothing yet.", active: "Keeps the switched-on values up to date itself.",
+      collecting: "Calculates suggestions. Applies them itself only after the observation period.", active: "Keeps the switched-on values up to date itself.",
     },
     auto_note: (d, m, g, gain) => `Auto-optimisation: suggests valley discount ${d} %, peak markup ${m} %, profit margin ${g} % (≈ ${gain} more than now).`,
     auto_state: {
@@ -1568,6 +1580,12 @@ class SmartflowPreisampelCard extends HTMLElement {
     const t = this._t();
     if (!box.firstChild) {
       box.innerHTML = `<div class="auto-head"></div><div class="auto-hint"></div><div class="auto-status"></div>`;
+      const bar = document.createElement("div");
+      bar.className = "buttons";
+      bar.innerHTML = `<button class="adopt" hidden></button>`;
+      bar.firstChild.textContent = t.auto_adopt;
+      bar.firstChild.title = t.auto_adopt_title;
+      bar.firstChild.addEventListener("click", () => this._adoptSuggestion());
       box.querySelector(".auto-head").textContent = t.auto_title;
       box.querySelector(".auto-hint").textContent = t.auto_hint;
       for (const r of this._autoRows()) {
@@ -1580,6 +1598,7 @@ class SmartflowPreisampelCard extends HTMLElement {
         row.querySelector("ha-switch").addEventListener("change", (ev) => this._toggleAuto(r, row, ev.target));
         box.appendChild(row);
       }
+      box.appendChild(bar);
     }
     const A = this._hass.states[ids.autooptimierung], a = A.attributes || {}, s = a.suggestion || {};
     const L = this._state()?.attributes?.ladder;
@@ -1605,13 +1624,50 @@ class SmartflowPreisampelCard extends HTMLElement {
       // Die Integration nennt den Grund selbst (why); eine aeltere ohne das Attribut wird hier nachgebildet
       const why = !on ? "off" : until ? "paused" : (have || 0) < need ? "collecting" : (a.why || {})[r.key] || "active";
       const ready = (a.ready || {})[r.key];
+      // "sammelt Daten" nur, wo fuer die Rechnung noch etwas fehlt; sonst zaehlt die Wartezeit bloss Tage
+      const wait = s[r.key] == null ? "collecting" : r.key === "base_load" ? "observing_load" : "observing";
       let text = why === "paused" ? t.auto_row.paused(day(until))
-        : why === "collecting" ? t.auto_row.collecting(need - (have || 0), ready ? day(ready) : "")
+        : why === "collecting" ? t.auto_row[wait](need - (have || 0), ready ? day(ready) : "")
         : why === "no_gain" ? t.auto_row.no_gain(this._money(a.min_gain, L?.currency))
         : (t.auto_row[why] || t.auto_row.active)();
       if (last) text += ` · ${t.auto_row.changed(day(last.time), fmt(last.old), fmt(last.new))}`;
       row.querySelector(".astate").textContent = text;
     }
+    const adopt = box.querySelector(".adopt");
+    if (adopt) adopt.hidden = !this._adoptable().some(({ key, value }) => this._sim[key] !== value);
+  }
+
+  // Vorschlaege, die vom Wert in BSFAI abweichen und einen Schieber haben
+  _adoptable() {
+    const s = this._hass?.states[this._autoEntities()?.autooptimierung]?.attributes?.suggestion;
+    if (!s || !this._sim) return [];
+    return ["discount", "markup", "margin"].filter((key) => {
+      const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`), real = this._real(key);
+      return el && s[key] != null && real !== null && Math.abs(Number(s[key]) - real) > 1e-6;
+    }).map((key) => ({ key, value: Number(s[key]) }));
+  }
+
+  // Setzt die Vorschlaege in die Schieber - in BSFAI geht es von dort wie immer ueber "uebernehmen"
+  _adoptSuggestion() {
+    const todo = this._adoptable();
+    if (!todo.length) return;
+    const t = this._t();
+    for (const { key, value } of todo) {
+      const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`);
+      el.value = value;
+      this._sim[key] = parseFloat(el.value);
+      this._showValue(key);
+    }
+    const s = this._hass.states[this._autoEntities().autooptimierung].attributes.suggestion;
+    const load = this._real("base_load") ?? parseFloat(this._hass.states[this._state()?.attributes?.entities?.forecast_base_load]?.state);
+    this._optNote = t.auto_adopt_note + (s.base_load != null && !isNaN(load) && Math.abs(s.base_load - load) > 1e-6 ? ` ${t.auto_adopt_load}` : "");
+    this._optAt = Date.now();
+    this._sim.on = true;
+    const sw = this.shadowRoot.querySelector(".sim-switch");
+    if (sw) sw.checked = true;
+    this.shadowRoot.querySelector(".rows").classList.remove("disabled");
+    this._markDirty();
+    this._update();
   }
 
   async _toggleAuto(r, row, sw) {

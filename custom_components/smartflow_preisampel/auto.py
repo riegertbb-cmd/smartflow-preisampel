@@ -369,7 +369,12 @@ class Auto:
             if key == "margin" and "margin_user" not in self._data:
                 self._data["margin_user"] = current
             if seen is not None and abs(current - seen) > 1e-6 and (written is None or abs(current - written) > 1e-6):
-                if key == "margin":
+                suggested = (self.suggestion or {}).get(key)
+                if suggested is not None and abs(current - suggested) < 0.051:
+                    # Genau den Vorschlag uebernommen (Karte: "In Simulation uebernehmen"):
+                    # kein abweichender Eingriff, also keine Pause und keine neue Untergrenze
+                    self._note(now, key, seen, current, "adopted")
+                elif key == "margin":
                     self._data["margin_user"] = current
                     self._note(now, key, seen, current, "manual_minimum")
                 else:

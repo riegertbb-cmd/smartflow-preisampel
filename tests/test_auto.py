@@ -400,6 +400,20 @@ async def test_why_names_the_reason():
     assert a.why("base_load", NOW) == "collecting"
 
 
+async def test_adopting_the_suggestion_is_not_a_manual_change():
+    hass, a, data, _ = await setup()
+    await cycle(hass, a, data)
+    s = a.suggestion
+    assert s["discount"] != 15 and s["margin"] > 15
+    hass.states.set(IDS["valley_factor"], s["discount"], min=0, max=50, step=1)
+    hass.states.set(IDS["profit_margin_pct"], s["margin"], min=0, max=100, step=1)
+    later = NOW + timedelta(minutes=15)
+    a.on_update(data, {}, later)
+    assert not a.paused("discount", later)
+    assert a._data["margin_user"] == 15
+    assert [e["reason"] for e in a.log[-2:]] == ["adopted", "adopted"]
+
+
 async def main():
     async def no_sleep(_seconds):
         return None

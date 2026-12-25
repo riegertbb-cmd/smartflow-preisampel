@@ -374,8 +374,17 @@ rechnet mit dem Verbrauch eines leeren Hauses (anfangs aus den Nachtstunden gesc
 
 Im Simulator der Karte steht unter den Knöpfen der Kasten „Automatische Pflege“. Er zeigt für Talpreis-Abschlag,
 Peakpreis-Aufschlag, Gewinnmarge und Grundlast den jetzigen Wert, den Vorschlag und je einen Schalter „Auto“, dazu
-den Schalter „Abwesend (Urlaub)“. Darunter steht je Wert, was gerade gilt: nur Vorschlag, sammelt Daten (noch so viele
-Tage), pausiert nach einer Änderung von Hand, oder wann zuletzt geändert wurde.
+den Schalter „Abwesend (Urlaub)“. Darunter steht je Wert, was gerade gilt: nur Vorschlag, ab wann die Preisampel
+selbst übernimmt, pausiert nach einer Änderung von Hand, oder wann zuletzt geändert wurde.
+
+Der Vorschlag für Abschlag, Aufschlag und Marge gilt immer für die aktuellen Preise und ist sofort brauchbar. Die 14 Tage
+Beobachtung sind nur eine Wartezeit, bevor die Preisampel selbst etwas ändert; in die Rechnung gehen sie nicht ein.
+„Sammelt Daten“ steht nur bei der Grundlast, solange es noch kein Verbrauchsprofil gibt.
+
+Weicht ein Vorschlag vom Wert in BSFAI ab, erscheint der Knopf „In Simulation übernehmen“. Er setzt die Vorschläge für
+Abschlag, Aufschlag und Marge in die Schieber und ändert sonst nichts. In BSFAI kommen sie wie jede Simulation erst mit
+„In BSFAI übernehmen“. Wer so genau den Vorschlag übernimmt, löst keine Pause aus, und bei der Marge entsteht keine neue
+Untergrenze. Die Grundlast hat keinen Schieber: Sie stellst du über den Schalter „Auto“ oder am Regler in BSFAI.
 
 Wichtig: Die Schieber darüber gehören zur Simulation und wirken erst mit „In BSFAI übernehmen“. Die Schalter im Kasten
 wirken sofort: Beim Einschalten rechnet die Preisampel gleich neu und übernimmt diesen einen Wert, wenn 14 Tage
