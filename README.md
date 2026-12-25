@@ -301,8 +301,9 @@ Wochenende; je mehr Tage ein Wochentag hat, desto mehr zählt sein eigenes Profi
   z. B. Netzleistung (Bezug +, Einspeisung −) **und** Akku-Ausgang. Der erste Sensor ist die Hauptmessung. Fehlt
   einem weiteren für eine Stunde der Verlauf – etwa weil es den Akku damals noch nicht gab –, zählt er als 0.
 - **Großverbraucher:** alles, was im Hausverbrauch steckt, aber nicht zum üblichen Verbrauch gehört und nicht aus
-  dem Akku versorgt werden soll: Wallbox, Wärmepumpe, Poolpumpe, auch die Ladeleistung des Akkus selbst. Sie werden
-  abgezogen. Misst dein Hausverbrauchs-Sensor die Wallbox gar nicht mit, gehört sie **nicht** hinein.
+  dem Akku versorgt werden soll: Wallbox (auch mehrere), Poolpumpe, auch die Ladeleistung des Akkus selbst. Sie
+  werden abgezogen. Eine **Wärmepumpe gehört nicht hierher**: Sie ist im Winter normaler Verbrauch, den der Akku
+  mitversorgt. Misst dein Hausverbrauchs-Sensor die Wallbox gar nicht mit, gehört sie **nicht** hinein.
 - Je Gerät **nur den Gesamtwert** wählen, nicht zusätzlich die Phasen oder eine Aufteilung je Fahrzeug – sonst
   wird doppelt abgezogen.
 - Bei der Ersteinrichtung sind erkannte Wallboxen (go-e, Easee, Wallbox, openWB, evcc, KEBA, Zaptec u. a.)
@@ -317,7 +318,8 @@ Beispiel: Netzzähler `sensor.netz_leistung` und Akku `sensor.akku_ac_ausgang` a
 ### Wallbox ohne Zähler: Schätzung über das Auto
 
 Misst deine Wallbox keine Leistung, das Auto aber schon, kannst du hilfsweise die **Ladeleistung des Autos**
-eintragen (Feld „Notlösung ohne Wallbox-Zähler“), dazu den **Ladeverlust** in Prozent (vorbelegt 12 %).
+eintragen (Feld „Notlösung ohne Wallbox-Zähler“, auch mehrere Autos), dazu den **Ladeverlust** in Prozent
+(vorbelegt 12 %, gilt für alle eingetragenen Autos).
 
 - **Wann du das brauchst:** nur, wenn es für die Wallbox keinen Leistungssensor gibt. Hat die Wallbox einen Zähler,
   nimm immer diesen – er misst, was wirklich aus dem Netz kommt. **Nie beides eintragen**, sonst wird doppelt

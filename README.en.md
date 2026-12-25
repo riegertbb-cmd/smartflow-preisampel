@@ -297,8 +297,9 @@ selectable) as well as Christmas Eve and New Year's Eve count like Sundays.
   it, e.g. grid power (import +, export −) **and** battery output. The first sensor is the main measurement. If
   another one has no history for an hour – for instance because the battery did not exist yet – it counts as 0.
 - **Large consumers:** everything that is part of the house consumption but not of the usual consumption and should
-  not be supplied from the battery: wallbox, heat pump, pool pump, also the charging power of the battery itself.
-  They are subtracted. If your house consumption sensor does not include the wallbox at all, it does **not**
+  not be supplied from the battery: wallbox (or several), pool pump, also the charging power of the battery itself.
+  They are subtracted. A **heat pump does not belong here**: in winter it is normal consumption that the battery
+  supplies as well. If your house consumption sensor does not include the wallbox at all, it does **not**
   belong here.
 - Pick **only the total** per device, not the phases or a split per vehicle as well – otherwise it is subtracted
   twice.
@@ -313,7 +314,8 @@ Example: grid meter `sensor.grid_power` and battery `sensor.battery_ac_output` a
 ### Wallbox without a meter: estimate via the car
 
 If your wallbox does not measure power but the car does, you can enter the **charging power of the car** as a
-fallback (field “Fallback without a wallbox meter”) together with the **charging loss** in percent (default 12 %).
+fallback (field “Fallback without a wallbox meter”, several cars are possible) together with the **charging
+loss** in percent (default 12 %, applies to all cars entered).
 
 - **When you need it:** only if there is no power sensor for the wallbox. If the wallbox has a meter, always use
   that – it measures what is really drawn from the grid. **Never enter both**, otherwise it is subtracted twice.
