@@ -21,6 +21,9 @@ from .const import (
     CONF_EXPENSIVE_THRESHOLD,
     CONF_GRID_IMPORT,
     CONF_GRID_POWER,
+    CONF_HOUSE_LOAD,
+    CONF_LOAD_EXCLUDE,
+    CONF_PRESENCE,
     CONF_PRICE_ENTITY,
     CONF_PV,
     CONF_SOC_ENTITY,
@@ -102,6 +105,10 @@ class PreisampelConfigFlow(ConfigFlow, domain=DOMAIN):
             vol.Optional(CONF_ADDITIONAL_DISCHARGE): _sensor(),
             vol.Optional(CONF_CAPACITY): _number(0, 1000, "kWh"),
             vol.Optional(CONF_EXPENSIVE_THRESHOLD): _number(-1000, 10000, f"{currency}/kWh"),
+            vol.Optional(CONF_HOUSE_LOAD): _sensor(),
+            vol.Optional(CONF_LOAD_EXCLUDE): _sensor(multiple=True),
+            vol.Optional(CONF_PRESENCE): selector.EntitySelector(selector.EntitySelectorConfig(
+                domain=["person", "device_tracker", "group", "binary_sensor", "input_boolean"], multiple=True)),
         })
         suggested = {CONF_EXPENSIVE_THRESHOLD: default_expensive_threshold(currency), **values}
         return self.async_show_form(

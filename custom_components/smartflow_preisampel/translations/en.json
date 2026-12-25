@@ -21,11 +21,17 @@
           "additional_battery_charge": "Second battery: charging power",
           "additional_battery_discharge": "Second battery: discharging power",
           "capacity_kwh": "Usable battery size",
-          "expensive_threshold": "\"Expensive\" threshold"
+          "expensive_threshold": "\"Expensive\" threshold",
+          "house_load": "House consumption (W) for the load profile",
+          "house_load_exclude": "Subtract from it (W), e.g. wallbox and battery charging",
+          "presence": "Who can be at home (persons, trackers, switches)"
         },
         "data_description": {
           "capacity_kwh": "Needed for savings in money and for Optimise. May stay empty if it was taken over from an earlier version or Battery SmartFlow AI connects to the device directly.",
-          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it."
+          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it.",
+          "house_load": "The history of the last weeks yields the usual consumption per time of day, separately for workdays and weekends. It replaces the fixed base load in the estimate. Leave empty to keep the base load of Battery SmartFlow AI.",
+          "house_load_exclude": "Consumers that are part of the house consumption but should not be supplied from the battery.",
+          "presence": "If everyone is away for more than 24 hours, the house counts as absent: those days stay out of the normal profile, and the estimate uses the consumption of an empty house."
         }
       },
       "reconfigure": {
@@ -41,11 +47,17 @@
           "additional_battery_charge": "Second battery: charging power",
           "additional_battery_discharge": "Second battery: discharging power",
           "capacity_kwh": "Usable battery size",
-          "expensive_threshold": "\"Expensive\" threshold"
+          "expensive_threshold": "\"Expensive\" threshold",
+          "house_load": "House consumption (W) for the load profile",
+          "house_load_exclude": "Subtract from it (W), e.g. wallbox and battery charging",
+          "presence": "Who can be at home (persons, trackers, switches)"
         },
         "data_description": {
           "capacity_kwh": "Needed for savings in money and for Optimise. May stay empty if it was taken over from an earlier version or Battery SmartFlow AI connects to the device directly.",
-          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it."
+          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it.",
+          "house_load": "The history of the last weeks yields the usual consumption per time of day, separately for workdays and weekends. It replaces the fixed base load in the estimate. Leave empty to keep the base load of Battery SmartFlow AI.",
+          "house_load_exclude": "Consumers that are part of the house consumption but should not be supplied from the battery.",
+          "presence": "If everyone is away for more than 24 hours, the house counts as absent: those days stay out of the normal profile, and the estimate uses the consumption of an empty house."
         }
       }
     },
@@ -71,6 +83,40 @@
           "p": "Peak",
           "x": "Very expensive"
         }
+      },
+      "autooptimierung": {
+        "name": "Auto-optimisation",
+        "state": {
+          "waiting": "Waiting for prices",
+          "missing": "Values missing",
+          "flat": "Fixed price",
+          "error": "Error",
+          "suggesting": "Suggesting only",
+          "collecting": "Collecting data",
+          "active": "Maintaining automatically"
+        }
+      }
+    },
+    "switch": {
+      "auto_valley": {
+        "name": "Maintain valley discount automatically"
+      },
+      "auto_peak": {
+        "name": "Maintain peak markup automatically"
+      },
+      "auto_margin": {
+        "name": "Maintain profit margin automatically"
+      },
+      "auto_base_load": {
+        "name": "Maintain base load automatically"
+      },
+      "away": {
+        "name": "Away (holiday)"
+      }
+    },
+    "number": {
+      "min_gain": {
+        "name": "Auto-optimisation: minimum gain"
       }
     }
   },

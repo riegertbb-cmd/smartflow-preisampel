@@ -1,0 +1,253 @@
+"""Autooptimierung mit einem nachgestellten Home Assistant.
+Aufruf: python tests/test_auto.py"""
+
+import asyncio
+import math
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+
+from homeassistant.config_entries import ConfigEntryState  # noqa: E402
+
+from custom_components.smartflow_preisampel import auto as auto_mod  # noqa: E402
+from custom_components.smartflow_preisampel.const import MIN_DAYS  # noqa: E402
+
+NOW = datetime(2026, 12, 25, 14, 0, tzinfo=timezone.utc)
+IDS = {"valley_factor": "number.discount", "peak_factor": "number.markup",
+       "profit_margin_pct": "number.margin", "forecast_base_load": "number.base_load"}
+
+
+class FakeStore:
+    def __init__(self, *args):
+        self.saved = None
+
+    async def async_load(self):
+        return None
+
+    def async_delay_save(self, func, delay):
+        self.saved = func()
+
+
+class FakeStates(dict):
+    def set(self, entity_id, value, **attributes):
+        self[entity_id] = SimpleNamespace(state=str(value), attributes=attributes)
+
+
+class FakeHass:
+    def __init__(self):
+        self.states = FakeStates()
+        self.calls = []
+        self.services = SimpleNamespace(async_call=self._call)
+        self.config_entries = SimpleNamespace(
+            async_get_entry=lambda entry_id: SimpleNamespace(state=ConfigEntryState.LOADED))
+        self.tasks = []
+
+    async def _call(self, domain, service, data, blocking=False):
+        self.calls.append((data["entity_id"], data["value"]))
+        old = self.states[data["entity_id"]]
+        self.states.set(data["entity_id"], data["value"], **old.attributes)
+
+    async def async_add_executor_job(self, func, *args):
+        return func(*args)
+
+    def async_create_task(self, coro, name=None):
+        self.tasks.append(coro)
+
+
+def make(prices=None, efficiency=0.857, mode="automatic", margin=15.0):
+    hass = FakeHass()
+    hass.states.set(IDS["valley_factor"], 15, min=0, max=50, step=1)
+    hass.states.set(IDS["peak_factor"], 35, min=0, max=100, step=1)
+    hass.states.set(IDS["profit_margin_pct"], margin, min=0, max=100, step=1)
+    hass.states.set(IDS["forecast_base_load"], 390, min=0, max=5000, step=10)
+    notes = []
+    coordinator = SimpleNamespace(note=lambda level, message: notes.append(message))
+    a = auto_mod.Auto(hass, "entry", coordinator)
+    if prices is None:
+        # zwei Tage mit Nachttal und Abendspitze
+        prices = [0.30 + 0.12 * math.sin((i % 96) / 96 * 2 * math.pi - 2.2) for i in range(192)]
+    data = {
+        "bsfai_entry_id": "bsfai",
+        "entities": dict(IDS),
+        "ladder": {
+            "n": len(prices), "start": NOW.replace(hour=0).isoformat(), "p": prices, "now_index": 56,
+            "very_cheap": 0.0, "very_expensive": 0.0, "expensive_threshold": 0.35,
+            "avg_charge_price": 0.40, "cost_charge_price": 0.243, "feed_in": 0.0,
+            "efficiency": efficiency, "ai_mode": mode, "load_w": None,
+            "battery": {"capacity_kwh": 13.92, "soc": 40.0, "soc_min": 10.0, "soc_max": 85.0,
+                        "max_charge_w": 2400.0, "max_discharge_w": 2400.0, "base_load_w": 390.0},
+        },
+    }
+    return hass, a, data, notes
+
+
+async def cycle(hass, a, data, now=NOW):
+    a.on_update(data, {}, now)
+    while hass.tasks:
+        await hass.tasks.pop(0)
+
+
+async def setup(**kwargs):
+    hass, a, data, notes = make(**kwargs)
+    await a.async_load()
+    return hass, a, data, notes
+
+
+async def test_suggestion_only_while_switches_off():
+    hass, a, data, _ = await setup()
+    await cycle(hass, a, data)
+    assert a.status == "ok" and a.suggestion["margin"] == 17 and a.suggestion["margin_floor"] == 17
+    assert a.state(NOW) == "suggesting" and hass.calls == []
+
+
+async def test_runs_once_per_new_prices():
+    hass, a, data, _ = await setup()
+    await cycle(hass, a, data)
+    a.on_update(data, {}, NOW + timedelta(minutes=15))
+    assert hass.tasks == []  # dieselbe Vorschau: kein neuer Lauf
+    data["ladder"]["start"] = (NOW.replace(hour=0) + timedelta(days=1)).isoformat()
+    a.on_update(data, {}, NOW + timedelta(days=1))
+    assert len(hass.tasks) == 1
+    hass.tasks.pop().close()
+
+
+async def test_flat_price_does_nothing():
+    hass, a, data, _ = await setup(prices=[0.30] * 192)
+    a.flags.update(auto_valley=True, auto_peak=True, auto_margin=True)
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)
+    assert a.status == "flat" and hass.calls == []
+
+
+async def test_collects_before_applying():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_margin=True)
+    await cycle(hass, a, data)
+    assert a.state(NOW) == "collecting" and hass.calls == []
+
+
+async def test_applies_after_enough_days():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_valley=True, auto_peak=True, auto_margin=True)
+    a.min_gain = 0.0
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)
+    written = dict(hass.calls)
+    assert written[IDS["profit_margin_pct"]] == 17
+    for entity_id, value in hass.calls:
+        if entity_id == IDS["valley_factor"]:
+            assert 5 <= value <= 40
+        if entity_id == IDS["peak_factor"]:
+            assert 10 <= value <= 80
+    assert a.state(NOW) == "active"
+    assert a.log[0]["value"] == "margin" and a.log[0]["old"] == 15 and a.log[0]["new"] == 17
+    # Eigene Aenderungen sind keine Handaenderungen
+    a.on_update(data, {}, NOW + timedelta(minutes=15))
+    assert not a.paused("discount", NOW + timedelta(minutes=15)) and a._data["margin_user"] == 15
+
+
+async def test_min_gain_blocks_small_improvements():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_valley=True, auto_peak=True)
+    a.min_gain = 1000.0
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)
+    assert hass.calls == []
+
+
+async def test_only_one_switch_keeps_the_other_fixed():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_valley=True)
+    a.min_gain = 0.0
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)
+    assert a.suggestion["markup"] == 35
+    assert all(entity_id != IDS["peak_factor"] for entity_id, _ in hass.calls)
+
+
+async def test_manual_change_pauses():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_valley=True, auto_peak=True)
+    a.min_gain = 0.0
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    a.on_update(data, {}, NOW)
+    hass.tasks.pop().close()
+    a._running = False
+    hass.states.set(IDS["valley_factor"], 22, min=0, max=50, step=1)
+    later = NOW + timedelta(minutes=15)
+    a.on_update(data, {}, later)
+    assert a.paused("discount", later) and not a.paused("markup", later)
+    assert a.log[-1]["reason"] == "manual_pause"
+    assert not a.may_apply("discount", later) and a.may_apply("markup", later)
+    assert not a.paused("discount", later + timedelta(days=8))
+
+
+async def test_margin_never_below_users_value():
+    hass, a, data, _ = await setup(margin=25.0)
+    a.flags.update(auto_margin=True)
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)
+    assert a.suggestion["margin"] == 25 and hass.calls == []
+
+
+async def test_margin_follows_efficiency_down_to_users_value():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_margin=True)
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)                       # 15 -> 17
+    data["ladder"]["efficiency"] = 0.90              # Verlustausgleich jetzt 12 %
+    data["ladder"]["start"] = (NOW.replace(hour=0) + timedelta(days=1)).isoformat()
+    await cycle(hass, a, data, NOW + timedelta(days=1))
+    assert hass.calls[-1] == (IDS["profit_margin_pct"], 15)  # zurueck, aber nicht unter 15
+
+
+async def test_economic_mode_leaves_margin():
+    hass, a, data, _ = await setup(mode="economic")
+    a.flags.update(auto_margin=True)
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)
+    assert a.suggestion["margin_floor"] is None and hass.calls == []
+
+
+async def test_base_load_in_small_steps():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_base_load=True)
+    a.profile = auto_mod.load_profile.Profile(normal=[[620.0] * 24, [620.0] * 24], days=20)
+    await cycle(hass, a, data)
+    assert a.suggestion["base_load"] == 620
+    assert hass.calls == [(IDS["forecast_base_load"], 430)]
+
+
+async def test_absent_after_24_hours():
+    hass, a, data, _ = await setup()
+    hass.states.set("person.a", "not_home")
+    hass.states.set("person.b", "not_home")
+    config = {"presence": ["person.a", "person.b"]}
+    a.on_update(data, config, NOW)
+    hass.tasks.pop().close()
+    assert not a.absent(NOW + timedelta(hours=23))
+    assert a.absent(NOW + timedelta(hours=25))
+    hass.states.set("person.b", "home")
+    a.on_update(data, config, NOW + timedelta(hours=26))
+    assert not a.absent(NOW + timedelta(hours=26))
+    a.set_flag("away", True)
+    assert a.absent(NOW)
+
+
+async def main():
+    async def no_sleep(_seconds):
+        return None
+    auto_mod.Store = FakeStore
+    auto_mod.async_dispatcher_send = lambda *args: None
+    auto_mod.asyncio = SimpleNamespace(sleep=no_sleep)
+    for name, test in list(globals().items()):
+        if name.startswith("test_"):
+            await test()
+            print("ok", name)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

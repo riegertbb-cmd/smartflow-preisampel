@@ -19,11 +19,32 @@ CONF_PACK_CAPACITY = "pack_capacity_kwh"
 # Ebenso: in BSFAI von Hand eingetragene Groesse, falls die Sensoren keine liefern
 CONF_CAPACITY_FALLBACK = "capacity_fallback_kwh"
 
+# Fuer das Verbrauchsprofil: Hausverbrauch in W, davon abzuziehende Verbraucher
+# (Wallbox, Akkuladung), und wer zu Hause sein kann (Personen, Tracker, Schalter)
+CONF_HOUSE_LOAD = "house_load"
+CONF_LOAD_EXCLUDE = "house_load_exclude"
+CONF_PRESENCE = "presence"
+
 # Felder des Einrichtungsformulars
 SOURCE_KEYS = (
     CONF_PRICE_ENTITY, CONF_SOC_ENTITY, CONF_BATTERY_POWER, CONF_GRID_POWER, CONF_GRID_IMPORT,
     CONF_PV, CONF_ADDITIONAL_CHARGE, CONF_ADDITIONAL_DISCHARGE, CONF_CAPACITY, CONF_EXPENSIVE_THRESHOLD,
+    CONF_HOUSE_LOAD, CONF_LOAD_EXCLUDE, CONF_PRESENCE,
 )
+
+# Schalter der Autooptimierung (alle anfangs aus) und "Abwesend"
+AUTO_KEYS = ("auto_valley", "auto_peak", "auto_margin", "auto_base_load", "away")
+# Die Automatik bleibt in diesen Grenzen, auch wenn der Regler mehr zulaesst (%)
+AUTO_LIMITS = {"discount": (5.0, 40.0), "markup": (10.0, 80.0)}
+# Abschlag/Aufschlag nur aendern, wenn es bis zum Ende der Vorschau mindestens
+# so viel mehr bringt (in der Waehrung von Home Assistant; einstellbar)
+DEFAULT_MIN_GAIN = 0.10
+# So viele Tage mit Vorschlaegen bzw. Verbrauchswerten, bevor etwas uebernommen wird
+MIN_DAYS = 14
+# Nach einer Aenderung von Hand laesst die Automatik den Wert so lange in Ruhe
+PAUSE_DAYS = 7
+# Verlauf, aus dem das Verbrauchsprofil entsteht
+PROFILE_DAYS = 42
 
 CARD_FILENAME = "smartflow-preisampel-card.js"
 STATIC_URL = f"/{DOMAIN}"

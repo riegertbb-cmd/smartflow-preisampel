@@ -6,19 +6,23 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CLASSES, DOMAIN
+from homeassistant.util import dt as dt_util
+
+from .auto import signal
+from .const import CLASSES
 from .coordinator import PreisampelCoordinator
+from .entity import device_info
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, add_entities: AddEntitiesCallback
 ) -> None:
-    add_entities([PreisampelSensor(entry.runtime_data, entry)])
+    add_entities([PreisampelSensor(entry.runtime_data, entry), AutoSensor(entry.runtime_data, entry)])
 
 
 class PreisampelSensor(CoordinatorEntity[PreisampelCoordinator], SensorEntity):
@@ -34,12 +38,7 @@ class PreisampelSensor(CoordinatorEntity[PreisampelCoordinator], SensorEntity):
     def __init__(self, coordinator: PreisampelCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_preisstufe"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=entry.title,
-            manufacturer="SmartFlow Preisampel",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = device_info(entry)
 
     @property
     def native_value(self) -> str | None:
@@ -61,3 +60,39 @@ class PreisampelSensor(CoordinatorEntity[PreisampelCoordinator], SensorEntity):
             # Fuer die Karte: wartet beim Uebernehmen, bis BSFAI fertig neu geladen hat
             "bsfai_entry_id": data.get("bsfai_entry_id"),
         }
+
+
+AUTO_STATES = ["waiting", "missing", "flat", "error", "suggesting", "collecting", "active"]
+
+
+class AutoSensor(CoordinatorEntity[PreisampelCoordinator], SensorEntity):
+    """Stand der Autooptimierung; Vorschlag, Profil und Protokoll als Attribute."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "autooptimierung"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = AUTO_STATES
+    _attr_icon = "mdi:auto-fix"
+    _unrecorded_attributes = frozenset({"profile", "log", "suggestion"})
+
+    def __init__(self, coordinator: PreisampelCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_autooptimierung"
+        self._attr_device_info = device_info(entry)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(async_dispatcher_connect(
+            self.hass, signal(self.coordinator.auto.entry_id), self._refresh))
+
+    @callback
+    def _refresh(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.auto.state(dt_util.now())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.coordinator.auto.attributes(dt_util.now())

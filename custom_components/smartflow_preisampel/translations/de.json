@@ -21,11 +21,17 @@
           "additional_battery_charge": "Zweiter Akku: Ladeleistung",
           "additional_battery_discharge": "Zweiter Akku: Entladeleistung",
           "capacity_kwh": "Nutzbare Akkugröße",
-          "expensive_threshold": "Teuer-Schwelle"
+          "expensive_threshold": "Teuer-Schwelle",
+          "house_load": "Hausverbrauch (W) für das Verbrauchsprofil",
+          "house_load_exclude": "Davon abziehen (W), z. B. Wallbox und Akkuladung",
+          "presence": "Wer zu Hause sein kann (Personen, Tracker, Schalter)"
         },
         "data_description": {
           "capacity_kwh": "Für die Ersparnis in Geld und für Optimieren. Darf leer bleiben, wenn sie aus einer früheren Version übernommen wurde oder Battery SmartFlow AI das Gerät direkt anbindet.",
-          "expensive_threshold": "Derselbe Wert wie in Battery SmartFlow AI, dort gibt es dafür keine Entity."
+          "expensive_threshold": "Derselbe Wert wie in Battery SmartFlow AI, dort gibt es dafür keine Entity.",
+          "house_load": "Aus dem Verlauf der letzten Wochen entsteht je Tageszeit der übliche Verbrauch, getrennt nach Werktag und Wochenende. Er ersetzt in der Schätzung die feste Grundlast. Leer lassen, um bei der Grundlast von Battery SmartFlow AI zu bleiben.",
+          "house_load_exclude": "Verbraucher, die im Hausverbrauch stecken, aber nicht aus dem Akku versorgt werden sollen.",
+          "presence": "Sind alle länger als 24 Stunden weg, gilt das Haus als abwesend: Diese Tage zählen nicht ins normale Profil, und die Schätzung rechnet mit dem Verbrauch eines leeren Hauses."
         }
       },
       "reconfigure": {
@@ -41,11 +47,17 @@
           "additional_battery_charge": "Zweiter Akku: Ladeleistung",
           "additional_battery_discharge": "Zweiter Akku: Entladeleistung",
           "capacity_kwh": "Nutzbare Akkugröße",
-          "expensive_threshold": "Teuer-Schwelle"
+          "expensive_threshold": "Teuer-Schwelle",
+          "house_load": "Hausverbrauch (W) für das Verbrauchsprofil",
+          "house_load_exclude": "Davon abziehen (W), z. B. Wallbox und Akkuladung",
+          "presence": "Wer zu Hause sein kann (Personen, Tracker, Schalter)"
         },
         "data_description": {
           "capacity_kwh": "Für die Ersparnis in Geld und für Optimieren. Darf leer bleiben, wenn sie aus einer früheren Version übernommen wurde oder Battery SmartFlow AI das Gerät direkt anbindet.",
-          "expensive_threshold": "Derselbe Wert wie in Battery SmartFlow AI, dort gibt es dafür keine Entity."
+          "expensive_threshold": "Derselbe Wert wie in Battery SmartFlow AI, dort gibt es dafür keine Entity.",
+          "house_load": "Aus dem Verlauf der letzten Wochen entsteht je Tageszeit der übliche Verbrauch, getrennt nach Werktag und Wochenende. Er ersetzt in der Schätzung die feste Grundlast. Leer lassen, um bei der Grundlast von Battery SmartFlow AI zu bleiben.",
+          "house_load_exclude": "Verbraucher, die im Hausverbrauch stecken, aber nicht aus dem Akku versorgt werden sollen.",
+          "presence": "Sind alle länger als 24 Stunden weg, gilt das Haus als abwesend: Diese Tage zählen nicht ins normale Profil, und die Schätzung rechnet mit dem Verbrauch eines leeren Hauses."
         }
       }
     },
@@ -71,6 +83,40 @@
           "p": "Peak",
           "x": "Sehr teuer"
         }
+      },
+      "autooptimierung": {
+        "name": "Autooptimierung",
+        "state": {
+          "waiting": "Wartet auf Preise",
+          "missing": "Werte fehlen",
+          "flat": "Fester Preis",
+          "error": "Fehler",
+          "suggesting": "Schlägt nur vor",
+          "collecting": "Sammelt Daten",
+          "active": "Pflegt automatisch"
+        }
+      }
+    },
+    "switch": {
+      "auto_valley": {
+        "name": "Tal-Abschlag automatisch pflegen"
+      },
+      "auto_peak": {
+        "name": "Peak-Aufschlag automatisch pflegen"
+      },
+      "auto_margin": {
+        "name": "Gewinnmarge automatisch pflegen"
+      },
+      "auto_base_load": {
+        "name": "Grundlast automatisch pflegen"
+      },
+      "away": {
+        "name": "Abwesend (Urlaub)"
+      }
+    },
+    "number": {
+      "min_gain": {
+        "name": "Autooptimierung: Mindestgewinn"
       }
     }
   },

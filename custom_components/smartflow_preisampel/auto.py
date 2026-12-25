@@ -1,0 +1,397 @@
+"""Autooptimierung: Vorschlaege rechnen und - wenn eingeschaltet - uebernehmen.
+
+Ausgeloest wird sie durch neue Preise (die Vorschau reicht weiter als beim
+letzten Lauf), nicht nach der Uhr: bei einem festen Preis passiert nichts, bei
+einem dynamischen Tarif einmal am Tag. Je Wert gibt es einen Schalter; ohne
+Schalter bleibt es beim Vorschlag. Uebernommen wird erst, wenn genug Tage
+beobachtet sind, nur innerhalb fester Grenzen, und alles steht im Protokoll.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import optimizer, profile as load_profile
+from .const import (
+    AUTO_KEYS,
+    AUTO_LIMITS,
+    CONF_HOUSE_LOAD,
+    CONF_LOAD_EXCLUDE,
+    CONF_PRESENCE,
+    DEFAULT_MIN_GAIN,
+    DOMAIN,
+    MIN_DAYS,
+    PAUSE_DAYS,
+    PROFILE_DAYS,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+# Regler in BSFAI: Schluessel hier -> Schluessel in coordinator.data["entities"]
+NUMBERS = {
+    "discount": "valley_factor",
+    "markup": "peak_factor",
+    "margin": "profit_margin_pct",
+    "base_load": "forecast_base_load",
+}
+# Schalter -> Wert, den er freigibt
+SWITCH_FOR = {"discount": "auto_valley", "markup": "auto_peak", "margin": "auto_margin", "base_load": "auto_base_load"}
+PRESENT_STATES = ("home", "on")
+AWAY_AFTER = timedelta(hours=24)
+PROFILE_REFRESH = timedelta(hours=6)
+LOG_LENGTH = 50
+SIGNAL = f"{DOMAIN}_auto"
+
+
+def signal(entry_id: str) -> str:
+    return f"{SIGNAL}_{entry_id}"
+
+
+class Auto:
+    def __init__(self, hass: HomeAssistant, entry_id: str, coordinator: Any) -> None:
+        self.hass = hass
+        self.entry_id = entry_id
+        self.coordinator = coordinator
+        self.flags: dict[str, bool] = {key: False for key in AUTO_KEYS}
+        self.min_gain = DEFAULT_MIN_GAIN
+        self.profile = load_profile.Profile()
+        self.suggestion: dict[str, Any] | None = None
+        self.status = "waiting"
+        self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry_id}.auto")
+        self._data: dict[str, Any] = {}
+        self._profile_at: datetime | None = None
+        self._running = False
+        # Stand des letzten Abrufs (Leiter, Entities)
+        self.data: dict[str, Any] = {}
+
+    # ---------- gespeicherter Zustand ----------
+    async def async_load(self) -> None:
+        self._data = await self._store.async_load() or {}
+        for key, default in (("days", []), ("log", []), ("absent_days", []), ("last_seen", {}),
+                             ("last_written", {}), ("pause_until", {})):
+            self._data.setdefault(key, default)
+        self.suggestion = self._data.get("suggestion")
+        self.flags.update({key: bool(value) for key, value in (self._data.get("flags") or {}).items() if key in self.flags})
+        self.min_gain = float(self._data.get("min_gain", DEFAULT_MIN_GAIN))
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: self._data, 5)
+
+    @property
+    def log(self) -> list[dict[str, Any]]:
+        return self._data.get("log", [])
+
+    @property
+    def days(self) -> int:
+        """Tage, an denen ein Vorschlag gerechnet wurde."""
+        return len(self._data.get("days", []))
+
+    def _note(self, now: datetime, key: str, old: Any, new: Any, reason: str, gain: float | None = None) -> None:
+        entry = {"time": now.isoformat(timespec="seconds"), "value": key, "old": old, "new": new, "reason": reason}
+        if gain is not None:
+            entry["gain"] = round(gain, 3)
+        self._data["log"] = [*self.log, entry][-LOG_LENGTH:]
+        self.coordinator.note(logging.INFO, f"Autooptimierung: {key} {old} -> {new} ({reason})")
+        self._save()
+
+    def set_flag(self, key: str, value: bool) -> None:
+        self.flags[key] = value
+        self._data["flags"] = dict(self.flags)
+        self._save()
+        async_dispatcher_send(self.hass, signal(self.entry_id))
+
+    def set_min_gain(self, value: float) -> None:
+        self.min_gain = value
+        self._data["min_gain"] = value
+        self._save()
+        async_dispatcher_send(self.hass, signal(self.entry_id))
+
+    # ---------- Anwesenheit ----------
+    def _track_presence(self, config: dict[str, Any], now: datetime) -> None:
+        entities = config.get(CONF_PRESENCE) or []
+        states = [self.hass.states.get(entity_id) for entity_id in entities]
+        # Unbekannt zaehlt als anwesend - lieber das normale Profil als ein falsches "leeres Haus"
+        everyone_away = bool(states) and all(
+            state is not None and state.state not in (*PRESENT_STATES, "unknown", "unavailable") for state in states)
+        if not everyone_away:
+            self._data.pop("away_since", None)
+        elif "away_since" not in self._data:
+            self._data["away_since"] = now.isoformat()
+            self._save()
+        if self.absent(now):
+            today = dt_util.as_local(now).date().isoformat()
+            if today not in self._data["absent_days"]:
+                self._data["absent_days"] = [*self._data["absent_days"], today][-90:]
+                self._save()
+
+    def absent(self, now: datetime) -> bool:
+        if self.flags.get("away"):
+            return True
+        since = dt_util.parse_datetime(self._data.get("away_since") or "")
+        return since is not None and now - since >= AWAY_AFTER
+
+    # ---------- Verbrauchsprofil ----------
+    def loads(self, slots: list[tuple[datetime, float]], now: datetime) -> list[float | None] | None:
+        """Erwarteter Hausverbrauch je Slot - None, solange es kein Profil gibt."""
+        absent = self.absent(now)
+        values = [self.profile.load(dt_util.as_local(start), absent) for start, _ in slots]
+        if all(value is None for value in values):
+            return None
+        return [None if value is None else round(value, 1) for value in values]
+
+    async def _refresh_profile(self, config: dict[str, Any], now: datetime) -> None:
+        if self._profile_at is not None and now - self._profile_at < PROFILE_REFRESH:
+            return
+        self._profile_at = now
+        house = config.get(CONF_HOUSE_LOAD)
+        if not house:
+            return
+        exclude = list(config.get(CONF_LOAD_EXCLUDE) or [])
+        try:
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.statistics import statistics_during_period
+
+            start = dt_util.as_utc(dt_util.start_of_local_day(now) - timedelta(days=PROFILE_DAYS))
+            rows = await get_instance(self.hass).async_add_executor_job(
+                statistics_during_period, self.hass, start, None, {house, *exclude}, "hour", None, {"mean"})
+        except Exception as err:  # noqa: BLE001
+            self.coordinator.note(logging.WARNING, f"Verbrauchsprofil: Statistik nicht lesbar ({type(err).__name__}: {err})")
+            return
+
+        def series(entity_id: str) -> dict[float, float]:
+            state = self.hass.states.get(entity_id)
+            unit = str(state.attributes.get("unit_of_measurement") or "") if state else ""
+            factor = 1000.0 if unit.lower() == "kw" else 1.0
+            return {row["start"]: row["mean"] * factor for row in rows.get(entity_id, []) if row.get("mean") is not None}
+
+        total = series(house)
+        minus = [series(entity_id) for entity_id in exclude]
+        samples = []
+        for stamp, watts in total.items():
+            # Fehlt einem abgezogenen Verbraucher die Stunde, zaehlt sie nicht
+            if any(stamp not in other for other in minus):
+                continue
+            samples.append((dt_util.as_local(dt_util.utc_from_timestamp(stamp)),
+                            watts - sum(other[stamp] for other in minus)))
+        away = [date.fromisoformat(day) for day in self._data["absent_days"]]
+        self.profile = load_profile.build(samples, away)
+
+    # ---------- Auswertung bei jedem Abruf ----------
+    @callback
+    def on_update(self, data: dict[str, Any], config: dict[str, Any], now: datetime) -> None:
+        """Vom Coordinator nach jeder Berechnung: Anwesenheit, Handaenderungen,
+        und ein neuer Lauf, wenn die Preisvorschau weiter reicht als zuletzt."""
+        self.data = data
+        result = data["ladder"]
+        self._track_presence(config, now)
+        self._track_manual(now)
+        if self._running or not result.get("n"):
+            return
+        end = dt_util.parse_datetime(result["start"]) + timedelta(minutes=15 * result["n"])
+        last_end = dt_util.parse_datetime(self._data.get("horizon") or "")
+        last_run = dt_util.parse_datetime(self._data.get("run_at") or "")
+        new_prices = last_end is None or end - last_end >= timedelta(hours=12)
+        stale = last_run is None or now - last_run >= timedelta(hours=24)
+        if new_prices or (stale and end > now):
+            self._running = True
+            self.hass.async_create_task(self._run(config, end, now), f"{DOMAIN} autooptimierung")
+
+    def _current(self, key: str) -> float | None:
+        entity_id = self.data.get("entities", {}).get(NUMBERS[key])
+        state = self.hass.states.get(entity_id) if entity_id else None
+        try:
+            return float(state.state) if state else None
+        except ValueError:
+            return None
+
+    def _track_manual(self, now: datetime) -> None:
+        """Hat jemand einen Regler von Hand veraendert? Dann pausiert die
+        Automatik fuer diesen Wert; bei der Marge gilt der neue Wert als
+        Untergrenze des Nutzers."""
+        for key in NUMBERS:
+            current = self._current(key)
+            if current is None:
+                continue
+            seen = self._data["last_seen"].get(key)
+            written = self._data["last_written"].get(key)
+            if key == "margin" and "margin_user" not in self._data:
+                self._data["margin_user"] = current
+            if seen is not None and abs(current - seen) > 1e-6 and (written is None or abs(current - written) > 1e-6):
+                if key == "margin":
+                    self._data["margin_user"] = current
+                    self._note(now, key, seen, current, "manual_minimum")
+                else:
+                    self._data["pause_until"][key] = (now + timedelta(days=PAUSE_DAYS)).isoformat()
+                    self._note(now, key, seen, current, "manual_pause")
+            if seen is None or abs(current - seen) > 1e-6:
+                self._data["last_seen"][key] = current
+                self._save()
+
+    def paused(self, key: str, now: datetime) -> bool:
+        until = dt_util.parse_datetime(self._data["pause_until"].get(key) or "")
+        return until is not None and now < until
+
+    def may_apply(self, key: str, now: datetime) -> bool:
+        if not self.flags.get(SWITCH_FOR[key]) or self.paused(key, now):
+            return False
+        return (self.profile.days if key == "base_load" else self.days) >= MIN_DAYS
+
+    def _range(self, key: str) -> tuple[float, float, float] | None:
+        entity_id = self.data.get("entities", {}).get(NUMBERS[key])
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None:
+            return None
+        try:
+            return (float(state.attributes["min"]), float(state.attributes["max"]), float(state.attributes.get("step") or 1))
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    # ---------- ein Lauf ----------
+    async def _run(self, config: dict[str, Any], end: datetime, now: datetime) -> None:
+        try:
+            await self._refresh_profile(config, now)
+            await self._suggest(end, now)
+            await self._apply(now)
+        except Exception as err:  # noqa: BLE001
+            self.status = "error"
+            self.coordinator.note(logging.ERROR, f"Autooptimierung: {type(err).__name__}: {err}")
+        finally:
+            self._running = False
+            self._save()
+            async_dispatcher_send(self.hass, signal(self.entry_id))
+
+    async def _suggest(self, end: datetime, now: datetime) -> None:
+        ladder = self.data.get("ladder") or {}
+        battery = ladder.get("battery") or {}
+        current = {key: self._current(key) for key in NUMBERS}
+        absent = self.absent(now)
+        base_target = self.profile.base_load(absent)
+        suggestion: dict[str, Any] = {
+            "time": now.isoformat(timespec="seconds"), "until": end.isoformat(timespec="minutes"),
+            "absent": absent, "base_load": None if base_target is None else round(base_target),
+        }
+        self._data["horizon"] = end.isoformat()
+        self._data["run_at"] = now.isoformat()
+        cost = ladder.get("cost_charge_price")
+        index = ladder.get("now_index")
+        ranges = {key: self._range(key) for key in ("discount", "markup", "margin")}
+        missing = (cost is None or index is None or any(battery.get(key) is None for key in optimizer.Battery.__dataclass_fields__)
+                   or any(current[key] is None or ranges[key] is None for key in ranges))
+        if missing:
+            self.status = "missing"
+            self.suggestion = self._data["suggestion"] = suggestion
+            return
+        prices = ladder["p"]
+        rest = prices[max(0, index):]
+        if max(rest) - min(rest) < 0.001:
+            # Fester Preis: nichts zu optimieren
+            self.status = "flat"
+            self.suggestion = self._data["suggestion"] = suggestion
+            return
+
+        efficiency = ladder.get("efficiency")
+        mode = ladder.get("ai_mode")
+        floor = optimizer.margin_floor(efficiency, mode, *ranges["margin"])
+        margin = current["margin"]
+        if floor is not None:
+            # Nie unter den Wert, den der Nutzer selbst gesetzt hat
+            margin = max(floor, self._data.get("margin_user", margin))
+        market = optimizer.Market(
+            # Mit der vorgeschlagenen Marge rechnen, wenn sie auch uebernommen wird
+            prices=prices, now_index=index, margin_pct=margin if self.may_apply("margin", now) else current["margin"],
+            very_cheap=ladder.get("very_cheap") or 0.0, very_expensive=ladder.get("very_expensive") or 0.0,
+            expensive_threshold=ladder.get("expensive_threshold") or 0.0,
+            avg_charge_price=ladder.get("avg_charge_price"), feed_in=ladder.get("feed_in"),
+            efficiency=efficiency, cost_out=cost / (efficiency or 1), mode=mode, load_w=ladder.get("load_w"))
+        pack = optimizer.Battery(**{key: battery[key] for key in optimizer.Battery.__dataclass_fields__})
+
+        def values(key: str) -> list[float]:
+            # Ein Wert ohne Schalter bleibt fest, sobald der andere automatisch laeuft
+            other = "markup" if key == "discount" else "discount"
+            if self.flags.get(SWITCH_FOR[other]) and not self.flags.get(SWITCH_FOR[key]):
+                return [current[key]]
+            low, high, step = ranges[key]
+            limit_low, limit_high = AUTO_LIMITS[key]
+            return [value for value in optimizer.steps(low, high, step) if limit_low <= value <= limit_high] or [current[key]]
+
+        result = await self.hass.async_add_executor_job(
+            optimizer.optimize, market, pack, (current["discount"], current["markup"]), values("discount"), values("markup"))
+        suggestion.update({
+            "discount": result.discount, "markup": result.markup, "margin": margin,
+            "gain": round(result.save - result.before, 3), "save": round(result.save, 3),
+            "margin_floor": floor, "efficiency": efficiency, "mode": mode,
+        })
+        self.status = "ok"
+        self.suggestion = self._data["suggestion"] = suggestion
+        today = dt_util.as_local(now).date().isoformat()
+        if today not in self._data["days"]:
+            self._data["days"] = [*self._data["days"], today][-60:]
+
+    async def _apply(self, now: datetime) -> None:
+        s = self.suggestion or {}
+        if self.status != "ok":
+            targets: dict[str, float] = {}
+        else:
+            targets = {"margin": s["margin"]}
+            # Abschlag und Aufschlag nur, wenn es spuerbar mehr bringt
+            if s["gain"] >= self.min_gain:
+                targets.update({"discount": s["discount"], "markup": s["markup"]})
+        current_base = self._current("base_load")
+        if s.get("base_load") is not None and current_base is not None:
+            targets["base_load"] = load_profile.step_towards(current_base, s["base_load"])
+        for key, target in targets.items():
+            current = self._current(key)
+            if current is None or abs(current - target) < 1e-6 or not self.may_apply(key, now):
+                continue
+            if await self._write(key, target):
+                reason = "absent_profile" if key == "base_load" and s.get("absent") else "auto"
+                self._note(now, key, current, target, reason, s.get("gain") if key in ("discount", "markup") else None)
+
+    async def _write(self, key: str, value: float) -> bool:
+        """Einen Regler in BSFAI setzen. BSFAI laedt danach neu - abwarten,
+        bevor der naechste Wert kommt."""
+        data = self.data
+        entity_id = data.get("entities", {}).get(NUMBERS[key])
+        if not entity_id:
+            return False
+        self._data["last_written"][key] = value
+        await self.hass.services.async_call("number", "set_value", {"entity_id": entity_id, "value": value}, blocking=True)
+        for _ in range(45):
+            await asyncio.sleep(2)
+            entry = self.hass.config_entries.async_get_entry(data.get("bsfai_entry_id") or "")
+            current = self._current(key)
+            if entry is not None and entry.state is ConfigEntryState.LOADED and current is not None and abs(current - value) < 1e-6:
+                self._data["last_seen"][key] = value
+                return True
+        self.coordinator.note(logging.WARNING, f"Autooptimierung: {key} = {value} wurde von BSFAI nicht bestaetigt")
+        return False
+
+    # ---------- fuer die Sensoren ----------
+    def state(self, now: datetime) -> str:
+        if self.status in ("missing", "flat", "error", "waiting"):
+            return self.status
+        active = [key for key in NUMBERS if self.flags.get(SWITCH_FOR[key])]
+        if not active:
+            return "suggesting"
+        return "active" if any(self.may_apply(key, now) for key in active) else "collecting"
+
+    def attributes(self, now: datetime) -> dict[str, Any]:
+        return {
+            "suggestion": self.suggestion,
+            "days": self.days, "days_needed": MIN_DAYS,
+            "profile_days": self.profile.days, "absent": self.absent(now),
+            "paused_until": {key: until for key, until in self._data.get("pause_until", {}).items() if self.paused(key, now)},
+            "margin_minimum": self._data.get("margin_user"),
+            "min_gain": self.min_gain,
+            "profile": self.profile.as_dict(),
+            "log": self.log[-20:],
+        }
