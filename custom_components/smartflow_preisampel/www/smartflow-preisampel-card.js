@@ -1528,7 +1528,8 @@ class SmartflowPreisampelCard extends HTMLElement {
     const a = this._state()?.attributes?.auto, s = a?.suggestion;
     if (!a || !s || s.discount == null) return "";
     const t = this._t();
-    const how = t.auto_state[a.state] ? t.auto_state[a.state](a.days, a.days_needed) : "";
+    // Mit dem Kasten "Automatische Pflege" steht der Stand dort, je Wert
+    const how = !this._autoEntities() && t.auto_state[a.state] ? t.auto_state[a.state](a.days, a.days_needed) : "";
     return `<div class="note">${t.auto_note(s.discount, s.markup, s.margin, this._money(s.gain, L?.currency))} ${how}</div>`;
   }
 
