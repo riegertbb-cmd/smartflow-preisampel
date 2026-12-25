@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.2.0.11";
+const PA_VERSION = "2.2.0.12";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 // Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
@@ -70,6 +70,7 @@ const PA_TEXT = {
     auto_base_load: "Grundlast", auto_away: "Abwesend (Urlaub)",
     auto_confirm: (name) => `„${name}“ künftig automatisch pflegen? Die Preisampel ändert den Wert dann selbst in Battery SmartFlow AI.`,
     auto_failed: "Der Schalter ließ sich nicht umstellen.",
+    auto_day: (name, d) => `gerechnet für ${name}${d.absent ? ", Abwesend-Profil" : d.holiday ? " (Feiertag, zählt wie Sonntag)" : ""}, Tagstunden ${d.from}–${d.to} Uhr`,
     auto_adopt: "In Simulation übernehmen",
     auto_adopt_title: "Setzt die Vorschläge für Talpreis-Abschlag, Peakpreis-Aufschlag und Gewinnmarge in die Schieber. BSFAI ändert sich erst mit „In BSFAI übernehmen“.",
     auto_adopt_note: "Vorschlag in die Schieber gesetzt. Wirkt erst nach „In BSFAI übernehmen“.",
@@ -161,6 +162,7 @@ const PA_TEXT = {
     auto_base_load: "Base load", auto_away: "Away (holiday)",
     auto_confirm: (name) => `Keep “${name}” up to date automatically from now on? The traffic light will then change the value in Battery SmartFlow AI itself.`,
     auto_failed: "The switch could not be changed.",
+    auto_day: (name, d) => `calculated for ${name}${d.absent ? ", away profile" : d.holiday ? " (public holiday, counts as Sunday)" : ""}, daylight hours ${d.from}–${d.to}`,
     auto_adopt: "Copy to simulation",
     auto_adopt_title: "Puts the suggestions for valley discount, peak markup and profit margin into the sliders. BSFAI changes only with “Apply to BSFAI”.",
     auto_adopt_note: "Suggestion put into the sliders. Takes effect only after “Apply to BSFAI”.",
@@ -1631,6 +1633,9 @@ class SmartflowPreisampelCard extends HTMLElement {
         : why === "no_gain" ? t.auto_row.no_gain(this._money(a.min_gain, L?.currency))
         : (t.auto_row[why] || t.auto_row.active)();
       if (last) text += ` · ${t.auto_row.changed(day(last.time), fmt(last.old), fmt(last.new))}`;
+      // Fuer welchen Tag die Grundlast gerechnet ist (Werktag, Wochenende, Feiertag, abwesend)
+      const bd = r.key === "base_load" && s.base_load != null ? s.base_day : null;
+      if (bd) text = `${t.auto_day(new Date(`${bd.date}T12:00:00`).toLocaleDateString(this._loc(), { weekday: "long" }), bd)} · ${text}`;
       row.querySelector(".astate").textContent = text;
     }
     const adopt = box.querySelector(".adopt");

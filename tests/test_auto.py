@@ -240,7 +240,51 @@ async def test_base_load_in_small_steps():
     a.profile = auto_mod.load_profile.Profile(normal=[[620.0] * 24, [620.0] * 24], days=20)
     await cycle(hass, a, data)
     assert a.suggestion["base_load"] == 620
-    assert hass.calls == [(IDS["forecast_base_load"], 430)]
+    # Das erste Mal gilt der Wert des Tagesprofils sofort
+    assert hass.calls == [(IDS["forecast_base_load"], 620)]
+    assert a.why("base_load", NOW) == "same"
+
+
+async def test_base_load_follows_the_day_and_learns_slowly():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_base_load=True)
+    data["ladder"]["expensive_threshold"] = 9.0
+    workday, weekend = [700.0] * 24, [1100.0] * 24
+    a.profile = auto_mod.load_profile.Profile(normal=[workday, weekend], days=20)
+    await cycle(hass, a, data)
+    first = a.suggestion["base_day"]
+    kind = first["profile"]
+    assert hass.calls[-1][1] == (1100 if kind >= 5 else 700)
+    # Am selben Tag kein zweites Schreiben, auch wenn sich das Profil bewegt
+    a.profile = auto_mod.load_profile.Profile(normal=[[900.0] * 24, [1400.0] * 24], days=20)
+    count = len(hass.calls)
+    a._pending.add("base_load")
+    await cycle(hass, a, data, NOW + timedelta(minutes=15))
+    assert len(hass.calls) == count
+    # Der Tag der Grundlast wechselt um 3 Uhr, ohne neue Preise; die Bremse gilt je Tagesprofil
+    a.profile = auto_mod.load_profile.Profile(normal=[[700.0] * 24, [1100.0] * 24], days=20)
+    for offset in range(1, 8):
+        await cycle(hass, a, data, NOW.replace(hour=4) + timedelta(days=offset))
+        day = a.suggestion["base_day"]
+        assert hass.calls[-1][1] == (1100 if day["profile"] >= 5 else 700), (offset, hass.calls[-1])
+    a.profile = auto_mod.load_profile.Profile(normal=[[900.0] * 24, [1400.0] * 24], days=20)
+    await cycle(hass, a, data, NOW.replace(hour=4) + timedelta(days=8))
+    day = a.suggestion["base_day"]
+    assert hass.calls[-1][1] == (1210 if day["profile"] >= 5 else 770), hass.calls[-1]
+
+
+async def test_base_load_waits_while_expensive():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_base_load=True)
+    a.profile = auto_mod.load_profile.Profile(normal=[[700.0] * 24, [1100.0] * 24], days=20)
+    await cycle(hass, a, data)
+    count = len(hass.calls)
+    data["ladder"]["expensive_threshold"] = 0.01
+    await cycle(hass, a, data, NOW.replace(hour=4) + timedelta(days=1))
+    assert len(hass.calls) == count
+    data["ladder"]["expensive_threshold"] = 9.0
+    await cycle(hass, a, data, NOW.replace(hour=4) + timedelta(days=1, minutes=15))
+    assert len(hass.calls) == count + 1
 
 
 async def test_absent_after_24_hours():

@@ -386,6 +386,14 @@ Abschlag, Aufschlag und Marge in die Schieber und ändert sonst nichts. In BSFAI
 „In BSFAI übernehmen“. Wer so genau den Vorschlag übernimmt, löst keine Pause aus, und bei der Marge entsteht keine neue
 Untergrenze. Die Grundlast hat keinen Schieber: Sie stellst du über den Schalter „Auto“ oder am Regler in BSFAI.
 
+Die Grundlast richtet sich nach dem Tag: Vorgeschlagen wird der Median des Profils für den jeweiligen Wochentag,
+Feiertage zählen wie Sonntage. Gerechnet wird über die Stunden mit Tageslicht, weil BSFAI die Grundlast nur von der
+PV-Vorhersage abzieht. Die Zeile „Grundlast“ nennt den Tag, für den gerechnet ist, etwa „gerechnet für Freitag (Feiertag,
+zählt wie Sonntag), Tagstunden 8–17 Uhr“. Mit Schalter „Auto“ stellt die Preisampel den Wert einmal je Tag um, gegen
+3 Uhr nachts und nicht während einer teuren Phase, weil BSFAI nach jeder Änderung neu lädt. Der Wechsel zwischen
+Werktag, Wochenende und Feiertag gilt sofort in voller Höhe. Gebremst wird nur, wie schnell sich der Wert eines
+Tagesprofils ändern darf: höchstens 10 % gegenüber dem letzten Mal an einem solchen Tag.
+
 Wichtig: Die Schieber darüber gehören zur Simulation und wirken erst mit „In BSFAI übernehmen“. Die Schalter im Kasten
 wirken sofort: Beim Einschalten rechnet die Preisampel gleich neu und übernimmt diesen einen Wert, wenn 14 Tage
 beobachtet sind und die übrigen Bremsen es zulassen (je Wert höchstens ein Schritt je Preisstand). Sonst nennt die

@@ -83,6 +83,16 @@ class Profile:
                   for value in self.normal[weekend] if value is not None for _ in range(weight)]
         return median(values) if len(values) >= 12 * 5 else None
 
+    def day_load(self, index: int, hours: Iterable[int], absent: bool = False) -> float | None:
+        """Ein Wert fuer einen Tag: Median der Stundenwerte des Wochentags
+        `index` (6 auch fuer Feiertage) ueber `hours`."""
+        if absent:
+            values = [self.absent[hour] for hour in hours if self.absent[hour] is not None]
+            return median(values) if len(values) >= 3 else self.night()
+        wanted = list(hours)
+        values = [value for value in (self.value(index, hour) for hour in wanted) if value is not None]
+        return median(values) if values and len(values) * 2 >= len(wanted) else None
+
     def as_dict(self) -> dict:
         def rounded(row: list[float | None]) -> list[int | None]:
             return [None if value is None else round(value) for value in row]

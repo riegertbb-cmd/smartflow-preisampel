@@ -54,6 +54,11 @@ NUMBERS = {
     "base_load": "forecast_base_load",
 }
 # Schalter -> Wert, den er freigibt
+# Der Tag der Grundlast wechselt nachts - nicht um Mitternacht, wenn Preise und Zaehler wechseln
+BASE_DAY_STARTS_AT = 3
+# Ohne Sonnenstand gelten diese Stunden als Tag
+DEFAULT_DAY_HOURS = tuple(range(8, 17))
+
 SWITCH_FOR = {"discount": "auto_valley", "markup": "auto_peak", "margin": "auto_margin", "base_load": "auto_base_load"}
 PRESENT_STATES = ("home", "on")
 AWAY_AFTER = timedelta(hours=24)
@@ -101,6 +106,7 @@ class Auto:
         self._data: dict[str, Any] = {}
         self._profile_at: datetime | None = None
         self._holidays: set[date] = set()
+        self._base_tried: str | None = None
         # Gelerntes Temperaturverhalten von Waermepumpe/Klimaanlage und die Vorhersage dazu
         self.thermal: thermal.Model | None = None
         self._forecast: dict[datetime, float] = {}
@@ -202,6 +208,57 @@ class Auto:
             return True
         since = dt_util.parse_datetime(self._data.get("away_since") or "")
         return since is not None and now - since >= AWAY_AFTER
+
+    # ---------- Grundlast je Tag ----------
+    def _base_date(self, now: datetime) -> date:
+        """Der Tag, fuer den die Grundlast gilt; er beginnt um 3 Uhr."""
+        return (dt_util.as_local(now) - timedelta(hours=BASE_DAY_STARTS_AT)).date()
+
+    def _day_hours(self, day: date) -> list[int]:
+        """Stunden mit Tageslicht: BSFAI zieht die Grundlast nur von der
+        PV-Vorhersage ab, nachts spielt sie keine Rolle."""
+        try:
+            from homeassistant.helpers.sun import get_astral_event_date  # noqa: PLC0415
+            rise = dt_util.as_local(get_astral_event_date(self.hass, "sunrise", day))
+            down = dt_util.as_local(get_astral_event_date(self.hass, "sunset", day))
+            hours = list(range(rise.hour, down.hour + 1))
+        except Exception:  # noqa: BLE001
+            hours = []
+        return hours if len(hours) >= 4 else list(DEFAULT_DAY_HOURS)
+
+    def _base_day(self, now: datetime) -> dict[str, Any]:
+        day = self._base_date(now)
+        holiday = day in self._holidays
+        absent = self.absent(now)
+        hours = self._day_hours(day)
+        index = load_profile.day_index(day, holiday)
+        return {"date": day.isoformat(), "weekday": day.weekday(), "profile": index, "holiday": holiday,
+                "absent": absent, "from": hours[0], "to": hours[-1] + 1,
+                "kind": "absent" if absent else str(index)}
+
+    def _base_step(self, s: dict[str, Any]) -> float | None:
+        """Zielwert der Grundlast fuer BSFAI. Der Wechsel zwischen den Tagen
+        (Werktag, Wochenende, Feiertag) gilt sofort; gebremst wird nur, wie
+        schnell sich der Wert EINES Tagesprofils aendern darf."""
+        target = s.get("base_load")
+        if target is None:
+            return None
+        kind = (s.get("base_day") or {}).get("kind")
+        before = self._data.get("base_kind", {}).get(kind)
+        return load_profile.step_towards(target if before is None else before, target)
+
+    def _base_due(self, now: datetime) -> bool:
+        """Ist ein neuer Tag der Grundlast angebrochen? Einmal je Tag, und
+        nicht waehrend einer teuren Phase: das Schreiben laedt BSFAI neu."""
+        day = self._base_date(now).isoformat()
+        if self._base_tried == day or ((self.suggestion or {}).get("base_day") or {}).get("date") == day:
+            return False
+        ladder = self.data.get("ladder") or {}
+        prices, index, limit = ladder.get("p") or [], ladder.get("now_index"), ladder.get("expensive_threshold")
+        if self.may_apply("base_load", now) and limit and index is not None and 0 <= index < len(prices) and prices[index] >= limit:
+            return False
+        self._base_tried = day
+        return True
 
     # ---------- Verbrauchsprofil ----------
     def loads(self, slots: list[tuple[datetime, float]], now: datetime) -> list[float | None] | None:
@@ -336,6 +393,8 @@ class Auto:
         stale = last_run is None or now - last_run >= timedelta(hours=24)
         optimize = new_prices or (stale and end > now)
         only: set[str] | None = None
+        if not optimize and self._base_due(now):
+            self._pending.add("base_load")
         if self._pending and not optimize:
             # Sofortlauf nach dem Einschalten; ein planmaessiger Lauf erledigt die Werte ohnehin mit
             only = set(self._pending)
@@ -437,15 +496,19 @@ class Auto:
         battery = ladder.get("battery") or {}
         current = {key: self._current(key) for key in NUMBERS}
         absent = self.absent(now)
-        base_target = self.profile.base_load(absent)
+        base_day = self._base_day(now)
+        day_hours = range(base_day["from"], base_day["to"])
+        base_target = self.profile.day_load(base_day["profile"], day_hours, absent)
         if base_target is not None and self.thermal is not None:
             # Die Grundlast in BSFAI ist ein einziger Wert: die Geraete mit dem
-            # Mittel der naechsten 24 Stunden dazurechnen
-            hours = [now + timedelta(hours=offset) for offset in range(24)]
+            # Mittel der Tagstunden dazurechnen
+            start = dt_util.start_of_local_day(self._base_date(now))
+            hours = [start + timedelta(hours=hour) for hour in day_hours]
             base_target += sum(self.thermal.predict(self._temperature(hour)) for hour in hours) / len(hours)
         suggestion: dict[str, Any] = {
             "time": now.isoformat(timespec="seconds"), "until": dt_util.as_local(end).isoformat(timespec="minutes"),
             "absent": absent, "base_load": None if base_target is None else round(base_target),
+            "base_day": base_day,
         }
         self._data["horizon"] = end.isoformat()
         self._data["run_at"] = now.isoformat()
@@ -521,22 +584,28 @@ class Auto:
             # Abschlag und Aufschlag nur, wenn es spuerbar mehr bringt
             if s["gain"] >= self.min_gain:
                 targets.update({"discount": s["discount"], "markup": s["markup"]})
-        current_base = self._current("base_load")
-        if s.get("base_load") is not None and current_base is not None:
-            targets["base_load"] = load_profile.step_towards(current_base, s["base_load"])
+        base = self._base_step(s)
+        base_day = s.get("base_day") or {}
+        # Grundlast: hoechstens einmal je Tag und Tagesprofil, auch im planmaessigen Lauf
+        base_stamp = f"{base_day.get('date')}|{base_day.get('kind')}"
+        if base is not None and self._data.get("base_done") != base_stamp:
+            targets["base_load"] = base
         for key, target in targets.items():
             current = self._current(key)
-            if current is None or abs(current - target) < 1e-6 or not self.may_apply(key, now):
+            if current is None or not self.may_apply(key, now):
                 continue
-            if only is not None and (key not in only or stepped.get(key) == stamp):
+            if only is not None and (key not in only or (key != "base_load" and stepped.get(key) == stamp)):
                 continue
             target = self._limited(key, current, target)
-            if abs(current - target) < 1e-6:
-                continue
-            if await self._write(key, target):
+            done = abs(current - target) < 1e-6
+            if not done and await self._write(key, target):
+                done = True
                 stepped[key] = stamp
                 reason = "absent_profile" if key == "base_load" and s.get("absent") else "auto"
                 self._note(now, key, current, target, reason, s.get("gain") if key in ("discount", "markup") else None)
+            if done and key == "base_load":
+                self._data.setdefault("base_kind", {})[base_day.get("kind")] = target
+                self._data["base_done"] = base_stamp
 
     async def _write(self, key: str, value: float) -> bool:
         """Einen Regler in BSFAI setzen. BSFAI laedt danach neu - abwarten,
@@ -589,7 +658,10 @@ class Auto:
         if current is None or target is None:
             return "missing"
         if key == "base_load":
-            target = load_profile.step_towards(current, target)
+            day = s.get("base_day") or {}
+            if self._data.get("base_done") == f"{day.get('date')}|{day.get('kind')}":
+                return "same"
+            target = self._base_step(s)
         return "same" if abs(current - target) < 1e-6 else "active"
 
     def ready(self, now: datetime) -> dict[str, str]:

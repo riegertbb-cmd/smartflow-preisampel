@@ -380,6 +380,13 @@ discount, markup and margin into the sliders and changes nothing else. They reac
 “Apply to BSFAI”. Taking over exactly the suggestion this way causes no pause, and for the margin no new lower limit.
 The base load has no slider: set it with its “Auto” switch or at the regulator in BSFAI.
 
+The base load follows the day: the suggestion is the median of the profile for that weekday, public holidays count as
+Sundays. It is taken over the daylight hours, because BSFAI only subtracts the base load from the PV forecast. The
+“Base load” row names the day it was calculated for. With “Auto” on, the traffic light changes the value once a day,
+around 3 a.m. and not during an expensive phase, because BSFAI reloads after every change. The change between workday,
+weekend and holiday applies at once in full. Only the speed at which the value of one day profile may change is
+limited: at most 10 % compared with the last such day.
+
 Important: the sliders above belong to the simulation and only take effect with “Apply to BSFAI”. The switches in the
 box take effect at once: when switched on, the traffic light recalculates right away and applies that one value if
 14 days have been observed and the other limits allow it (at most one step per value and price horizon). Otherwise
