@@ -1,10 +1,10 @@
-"""Mindestgewinn der Autooptimierung: darunter bleiben Abschlag und Aufschlag."""
+"""Bremsen der Autooptimierung: Mindestgewinn und groesster Schritt je Lauf."""
 
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
+from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -17,24 +17,30 @@ from .entity import device_info
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, add_entities: AddEntitiesCallback
 ) -> None:
-    add_entities([MinGain(entry.runtime_data.auto, entry, currency_code(hass))])
+    auto = entry.runtime_data.auto
+    add_entities([
+        AutoNumber(auto, entry, "min_gain", "mdi:cash-check", currency_code(hass), 1000, 0.01),
+        AutoNumber(auto, entry, "max_step", "mdi:stairs", PERCENTAGE, 100, 1),
+    ])
 
 
-class MinGain(NumberEntity):
+class AutoNumber(NumberEntity):
     _attr_has_entity_name = True
     _attr_should_poll = False
-    _attr_translation_key = "min_gain"
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:cash-check"
     _attr_mode = NumberMode.BOX
     _attr_native_min_value = 0
-    _attr_native_max_value = 1000
-    _attr_native_step = 0.01
 
-    def __init__(self, auto: Auto, entry: ConfigEntry, currency: str) -> None:
+    def __init__(self, auto: Auto, entry: ConfigEntry, key: str, icon: str, unit: str,
+                 maximum: float, step: float) -> None:
         self._auto = auto
-        self._attr_unique_id = f"{entry.entry_id}_min_gain"
-        self._attr_native_unit_of_measurement = currency
+        self._key = key
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_icon = icon
+        self._attr_native_unit_of_measurement = unit
+        self._attr_native_max_value = maximum
+        self._attr_native_step = step
         self._attr_device_info = device_info(entry)
 
     async def async_added_to_hass(self) -> None:
@@ -46,7 +52,7 @@ class MinGain(NumberEntity):
 
     @property
     def native_value(self) -> float:
-        return self._auto.min_gain
+        return getattr(self._auto, self._key)
 
     async def async_set_native_value(self, value: float) -> None:
-        self._auto.set_min_gain(value)
+        getattr(self._auto, f"set_{self._key}")(value)

@@ -27,6 +27,7 @@ from .const import (
     CONF_HOUSE_LOAD,
     CONF_LOAD_EXCLUDE,
     CONF_PRESENCE,
+    DEFAULT_MAX_STEP,
     DEFAULT_MIN_GAIN,
     DOMAIN,
     MIN_DAYS,
@@ -63,6 +64,7 @@ class Auto:
         self.coordinator = coordinator
         self.flags: dict[str, bool] = {key: False for key in AUTO_KEYS}
         self.min_gain = DEFAULT_MIN_GAIN
+        self.max_step = DEFAULT_MAX_STEP
         self.profile = load_profile.Profile()
         self.suggestion: dict[str, Any] | None = None
         self.status = "waiting"
@@ -83,6 +85,7 @@ class Auto:
         self.status = self._data.get("status", self.status)
         self.flags.update({key: bool(value) for key, value in (self._data.get("flags") or {}).items() if key in self.flags})
         self.min_gain = float(self._data.get("min_gain", DEFAULT_MIN_GAIN))
+        self.max_step = float(self._data.get("max_step", DEFAULT_MAX_STEP))
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: self._data, 5)
@@ -115,6 +118,21 @@ class Auto:
         self._data["min_gain"] = value
         self._save()
         async_dispatcher_send(self.hass, signal(self.entry_id))
+
+    def set_max_step(self, value: float) -> None:
+        self.max_step = value
+        self._data["max_step"] = value
+        self._save()
+        async_dispatcher_send(self.hass, signal(self.entry_id))
+
+    def _limited(self, key: str, current: float, target: float) -> float:
+        """Abschlag und Aufschlag je Lauf nur ein Stueck in Richtung Vorschlag,
+        auf die Schrittweite des Reglers gerundet."""
+        if key not in ("discount", "markup") or self.max_step <= 0 or abs(target - current) <= self.max_step:
+            return target
+        step = (self._range(key) or (0, 0, 1))[2] or 1
+        moved = current + (self.max_step if target > current else -self.max_step)
+        return optimizer._round3(round(moved / step) * step)
 
     # ---------- Anwesenheit ----------
     def _track_presence(self, config: dict[str, Any], now: datetime) -> None:
@@ -362,6 +380,9 @@ class Auto:
             current = self._current(key)
             if current is None or abs(current - target) < 1e-6 or not self.may_apply(key, now):
                 continue
+            target = self._limited(key, current, target)
+            if abs(current - target) < 1e-6:
+                continue
             if await self._write(key, target):
                 reason = "absent_profile" if key == "base_load" and s.get("absent") else "auto"
                 self._note(now, key, current, target, reason, s.get("gain") if key in ("discount", "markup") else None)
@@ -405,6 +426,7 @@ class Auto:
             "paused_until": {key: until for key, until in self._data.get("pause_until", {}).items() if self.paused(key, now)},
             "margin_minimum": self._data.get("margin_user"),
             "min_gain": self.min_gain,
+            "max_step": self.max_step,
             "profile": self.profile.as_dict(),
             "log": self.log[-20:],
         }

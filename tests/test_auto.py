@@ -137,6 +137,7 @@ async def test_applies_after_enough_days():
     hass, a, data, _ = await setup()
     a.flags.update(auto_valley=True, auto_peak=True, auto_margin=True)
     a.min_gain = 0.0
+    a.max_step = 0.0  # ohne Begrenzung
     a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
     await cycle(hass, a, data)
     written = dict(hass.calls)
@@ -151,6 +152,21 @@ async def test_applies_after_enough_days():
     # Eigene Aenderungen sind keine Handaenderungen
     a.on_update(data, {}, NOW + timedelta(minutes=15))
     assert not a.paused("discount", NOW + timedelta(minutes=15)) and a._data["margin_user"] == 15
+
+
+async def test_step_limit_per_run():
+    hass, a, data, _ = await setup()
+    a.flags.update(auto_valley=True, auto_peak=True)
+    a.min_gain = 0.0
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)
+    written = dict(hass.calls)
+    for key, start in (("valley_factor", 15), ("peak_factor", 35)):
+        target = a.suggestion["discount" if key == "valley_factor" else "markup"]
+        if IDS[key] in written:
+            assert abs(written[IDS[key]] - start) <= 5
+            assert abs(written[IDS[key]] - start) == min(5, abs(target - start))
+    assert hass.calls and any(abs(a.suggestion[k] - s) > 5 for k, s in (("discount", 15), ("markup", 35)))
 
 
 async def test_min_gain_blocks_small_improvements():

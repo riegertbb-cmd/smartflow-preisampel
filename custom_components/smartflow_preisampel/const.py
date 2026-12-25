@@ -39,6 +39,9 @@ AUTO_LIMITS = {"discount": (5.0, 40.0), "markup": (10.0, 80.0)}
 # Abschlag/Aufschlag nur aendern, wenn es bis zum Ende der Vorschau mindestens
 # so viel mehr bringt (in der Waehrung von Home Assistant; einstellbar)
 DEFAULT_MIN_GAIN = 0.10
+# Abschlag/Aufschlag je Lauf hoechstens um so viele Prozentpunkte aendern
+# (einstellbar; 0 = ohne Begrenzung). Der Vorschlag zeigt weiter das volle Optimum.
+DEFAULT_MAX_STEP = 5.0
 # So viele Tage mit Vorschlaegen bzw. Verbrauchswerten, bevor etwas uebernommen wird
 MIN_DAYS = 14
 # Nach einer Aenderung von Hand laesst die Automatik den Wert so lange in Ruhe

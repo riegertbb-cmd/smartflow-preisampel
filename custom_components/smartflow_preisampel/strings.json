@@ -117,6 +117,9 @@
     "number": {
       "min_gain": {
         "name": "Auto-optimisation: minimum gain"
+      },
+      "max_step": {
+        "name": "Auto-optimisation: largest step per run"
       }
     }
   },
