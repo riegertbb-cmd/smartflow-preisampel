@@ -19,6 +19,11 @@ const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charg
 // Einstellung, die am naechsten an diesen gemaessigten Werten liegt.
 const PA_DEFAULT_DISCOUNT = 15;
 const PA_DEFAULT_MARKUP = 35;
+// BSFAI rechnet im Modus "Wirtschaftlich" beim Netzladen selbst mit Verlusten
+// (decision_engine: ECONOMIC_MODE_ROUNDTRIP_EFFICIENCY = 0.90 * 0.90).
+const PA_ECONOMIC_ROUNDTRIP = 0.81;
+// Nur in diesen Modi zaehlt die Gewinnmarge ohne Verluste (unbekannt = aeltere BSFAI = Automatik)
+const PA_MARGIN_FLOOR_MODES = [null, "automatic", "winter"];
 const PA_TAG = "smartflow-preisampel-card";
 
 const PA_TEXT = {
@@ -51,7 +56,7 @@ const PA_TEXT = {
     estimate: (end) => `Bis ${end} über der Entladeschwelle`,
     estimate_sim: "mit den Schieberwerten",
     optimize: "Optimieren",
-    optimize_title: "Stellt Peakpreis-Aufschlag und Talpreis-Abschlag so ein, dass die geschätzte Ersparnis bis zum Ende der Preisvorschau am größten ist. Nur in der Simulation – BSFAI ändert sich erst mit „In BSFAI übernehmen“.",
+    optimize_title: "Stellt Peakpreis-Aufschlag und Talpreis-Abschlag so ein, dass die geschätzte Ersparnis bis zum Ende der Preisvorschau am größten ist. Im Modus Automatik hebt es die Gewinnmarge mindestens auf den Ausgleich der Akkuverluste. Nur in der Simulation – BSFAI ändert sich erst mit „In BSFAI übernehmen“.",
     optimize_result: (end, before, after) => `Optimiert auf die Preise bis ${end}: geschätzte Ersparnis ${before} → ${after}. Wirkt erst nach „In BSFAI übernehmen“.`,
     optimize_same: (end) => `Für die Preise bis ${end} sind die Werte schon optimal.`,
     optimize_flat: (end, money, d, m) => `Bis ${end} bringt keine Einstellung mehr als ${money}. Schieber auf gemäßigte Werte gestellt (Abschlag ${d} %, Aufschlag ${m} %, nah am BSFAI-Standard).`,
@@ -64,6 +69,8 @@ const PA_TEXT = {
     cost: "Akku-Strom kostet",
     cost_eff: (avg, eff) => `Ø Ladepreis ${avg} ÷ Wirkungsgrad ${eff}`,
     cost_no_eff: (avg) => `Ø Ladepreis ${avg}, ohne Ladeverluste (noch zu wenig Messwerte)`,
+    cost_fill: "Ladepreis der Akkufüllung",
+    optimize_margin: (from, to, eff) => `Gewinnmarge ${from} % → ${to} %: Erst ab da gleicht sie die Akkuverluste aus (Wirkungsgrad ${eff}).`,
     hint_bar: "Klick oder Tippen unten auf den Balken: Kauf und Akkus dieser Stunde", bats_hour: "Akkus in dieser Stunde", charged: "geladen", discharged: "entladen", pv_hour: "PV in dieser Stunde",
     running: "läuft", loading: "Lade …", close: "Schließen",
     bought: "Gekauft", rough: "Ungefähre Werte aus den Messungen in Home Assistant. Keine Abrechnung und nicht als Nachweis gegenüber dem Energieversorger geeignet.",
@@ -101,7 +108,7 @@ const PA_TEXT = {
     estimate: (end) => `Until ${end} above the discharge threshold`,
     estimate_sim: "with the slider values",
     optimize: "Optimise",
-    optimize_title: "Sets peak markup and valley discount so that the estimated saving until the end of the price forecast is highest. Simulation only – BSFAI only changes when you press “Apply to BSFAI”.",
+    optimize_title: "Sets peak markup and valley discount so that the estimated saving until the end of the price forecast is highest. In automatic mode it raises the profit margin at least to the level that covers the battery losses. Simulation only – BSFAI only changes when you press “Apply to BSFAI”.",
     optimize_result: (end, before, after) => `Optimised for the prices until ${end}: estimated saving ${before} → ${after}. Takes effect only after “Apply to BSFAI”.`,
     optimize_same: (end) => `For the prices until ${end} the values are already optimal.`,
     optimize_flat: (end, money, d, m) => `Until ${end} no setting saves more than ${money}. Sliders set to moderate values (discount ${d} %, markup ${m} %, close to the BSFAI default).`,
@@ -114,6 +121,8 @@ const PA_TEXT = {
     cost: "Battery energy costs",
     cost_eff: (avg, eff) => `avg. charge price ${avg} ÷ efficiency ${eff}`,
     cost_no_eff: (avg) => `avg. charge price ${avg}, without losses (not enough data yet)`,
+    cost_fill: "charge price of the current fill",
+    optimize_margin: (from, to, eff) => `Profit margin ${from} % → ${to} %: only from there it covers the battery losses (efficiency ${eff}).`,
     hint_bar: "Click or tap low on the bar: purchase and batteries of this hour", bats_hour: "Batteries in this hour", charged: "charged", discharged: "discharged", pv_hour: "PV in this hour",
     running: "running", loading: "Loading …", close: "Close",
     bought: "Bought", rough: "Approximate values from Home Assistant measurements. Not a bill and not proof towards your energy supplier.",
@@ -569,8 +578,9 @@ class SmartflowPreisampelCard extends HTMLElement {
           const cls = p.map((pr, i) => (pr == null ? "-" : vc > 0 && pr <= vc ? "b" : pr <= valley[i] ? "l" : vx > 0 && pr >= vx ? "x"
             : pr >= peak[i] ? "p" : pr >= effective[i] ? "h" : "m")).join("");
           // Ø Ladepreis von damals für „Akku-Strom kostet“ und „Entladen bringt“ im Tooltip
-          let avgs = perSlot(ids.avg);
-          if (!avgs.some((v) => v != null)) avgs = perSlot(ids.avg2);
+          // wie heute: Ladepreis der damaligen Akkufüllung, sonst das Mittel seit Beginn
+          const fills = perSlot(ids.avg2);
+          let avgs = perSlot(ids.avg).map((v, i) => (fills[i] > 0.0001 ? fills[i] : v));
           avgs = avgs.some((v) => v != null) ? gap(fill(avgs)) : null;
           Object.assign(H, { has: true, p, valley, peak, effective, cls, very_cheap: vc, very_expensive: vx, avgs });
         }
@@ -622,8 +632,12 @@ class SmartflowPreisampelCard extends HTMLElement {
     const nowIndex = Math.min(L.n - 1, Math.max(-1, Math.floor((Date.now() - t0) / step)));
     const avg = typeof L.avg_charge_price === "number" ? L.avg_charge_price : null;
     const eff = typeof L.efficiency === "number" && L.efficiency > 0 ? L.efficiency : null;
-    const costOut = avg === null ? null : avg / (eff || 1);
-    return { ...v, n: L.n, t0, step, unit, nowIndex, currency: L.currency, avg, eff, costOut };
+    // Kosten des Akku-Stroms: Ladepreis der aktuellen Füllung. Die Schwellen
+    // oben rechnen wie BSFAI weiter mit dem Ø Ladepreis seit Beginn.
+    const fill = typeof L.cost_charge_price === "number" ? L.cost_charge_price : null;
+    const base = fill !== null ? fill : avg;
+    const costOut = base === null ? null : base / (eff || 1);
+    return { ...v, n: L.n, t0, step, unit, nowIndex, currency: L.currency, avg: base, eff, costOut, fill: fill !== null && fill !== avg, mode: L.ai_mode || null };
   }
 
   _update() {
@@ -1251,7 +1265,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (costOut !== null && V.p[i] != null) {
       const m = V.p[i] - costOut, pct = (x) => `${Math.round(x * 100)} %`;
       h += `<div class="s"></div>` + row(t.cost, this._fmtP(costOut, V.unit));
-      h += `<div class="n">${V.eff ? t.cost_eff(this._fmtP(avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(avg, V.unit))}</div>`;
+      h += `<div class="n">${V.eff ? t.cost_eff(this._fmtP(avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(avg, V.unit))}${V.fill ? ` · ${t.cost_fill}` : ""}</div>`;
       h += `<div class="r hl"><i title="${t.margin_now_title}">${t.margin_now}</i><b style="color:${m >= 0 ? T.cls.l : T.cls.p}">${this._fmtSigned(m, V.unit)}</b></div>`;
     }
     const act = this._cfg.show_history ? this._act : null;
@@ -1464,7 +1478,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     let save = 0;
     for (let j = Math.max(0, V.nowIndex); j < p.length; j++) {
       if (p[j] >= effective[j] && energy > 1e-9) { const d = Math.min(energy, outKwh); energy -= d; save += d * (p[j] - cost); }
-      else if (p[j] <= valley[j] && energy < usable - 1e-9 && laterMax[j] >= p[j] * (1 + marginPct / 100)) {
+      else if (p[j] <= valley[j] && energy < usable - 1e-9 && laterMax[j] * (V.mode === "economic" ? PA_ECONOMIC_ROUNDTRIP : 1) >= p[j] * (1 + marginPct / 100)) {
         const grid = Math.min((usable - energy) / eff, inKwh), stored = grid * eff;
         cost = (cost * energy + p[j] * grid) / (energy + stored);
         energy += stored;
@@ -1502,6 +1516,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       for (let x = min; x <= max + 1e-9; x += step) out.push(Math.round(x * 1000) / 1000);
       return out;
     };
+    const marginNote = this._raiseMargin(V);
     const base = { margin_pct: this._sim.margin, very_cheap: this._sim.very_cheap, very_expensive: this._sim.very_expensive ?? 0,
       expensive_threshold: L.expensive_threshold, avg_charge_price: L.avg_charge_price, feed_in: L.feed_in };
     const score = (discount, markup) => {
@@ -1509,6 +1524,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       return this._estimate(L.p, r.valley, r.effective, this._sim.margin, V, B, laterMax);
     };
     const cur = { discount: this._sim.discount, markup: this._sim.markup };
+    // "vorher" gilt schon mit der angehobenen Marge - verglichen werden nur Abschlag und Aufschlag
     const before = score(cur.discount, cur.markup);
     // Erst alle Kombinationen rechnen, dann aus allen, die (bis auf einen halben
     // Cent) die hoechste Ersparnis bringen, die gemaessigtste nehmen: die naechste
@@ -1538,11 +1554,12 @@ class SmartflowPreisampelCard extends HTMLElement {
       if (V.t0 + V.n * V.step <= midnight.getTime() + 60000) why.push(t.optimize_tomorrow);
     }
     this._optAt = Date.now();
-    if (!changed) this._optNote = [t.optimize_same(end), ...why].join(" ");
+    if (!changed) this._optNote = marginNote ? [marginNote, ...why, t.optimize_apply].join(" ") : [t.optimize_same(end), ...why].join(" ");
     else {
       this._optNote = improved
         ? t.optimize_result(end, this._money(before, L.currency), this._money(best.save, L.currency))
         : [t.optimize_flat(end, this._money(top, L.currency), best.discount, best.markup), ...why, t.optimize_apply].join(" ");
+      if (marginNote) this._optNote = `${marginNote} ${this._optNote}`;
       for (const key of ["discount", "markup"]) {
         this._sim[key] = best[key];
         const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`);
@@ -1556,6 +1573,24 @@ class SmartflowPreisampelCard extends HTMLElement {
     this.shadowRoot.querySelector(".rows").classList.remove("disabled");
     this._markDirty();
     this._update();
+  }
+
+  // Im Modus Automatik rechnet BSFAI die Gewinnmarge ohne Akkuverluste: unter
+  // 1 / Wirkungsgrad - 1 kostet ein Ladevorgang mehr, als er bringt. Optimieren
+  // hebt die Marge deshalb mindestens dorthin, senkt sie aber nie. Liefert den
+  // Hinweistext, wenn angehoben wurde.
+  _raiseMargin(V) {
+    const el = this.shadowRoot.querySelector('input[data-key="margin"]');
+    if (!el || !V.eff || V.eff >= 1 || !PA_MARGIN_FLOOR_MODES.includes(V.mode)) return null;
+    const step = parseFloat(el.step) || 1, min = parseFloat(el.min) || 0;
+    const floor = Math.min(parseFloat(el.max), min + Math.ceil(((1 / V.eff - 1) * 100 - min) / step - 1e-9) * step);
+    const from = this._sim.margin;
+    if (!(floor > from)) return null;
+    this._sim.margin = Math.round(floor * 1000) / 1000;
+    el.value = this._sim.margin;
+    this._showValue("margin");
+    const digits = (String(el.step).split(".")[1] || "").length;
+    return this._t().optimize_margin(this._num(from, digits), this._num(this._sim.margin, digits), `${this._num(V.eff * 100, 0)} %`);
   }
 
   _regulators() {

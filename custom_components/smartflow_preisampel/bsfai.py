@@ -68,6 +68,10 @@ class BsfaiReading:
     battery: dict[str, float | None] | None = None
     # Hinweise fuer Diagnose und Debug-Protokoll (z. B. warum Akkudaten fehlen)
     notes: list[str] = field(default_factory=list)
+    # Ladepreis der aktuellen Akkufuellung - fuer "Akku-Strom kostet"; die
+    # Schwellen rechnen wie BSFAI weiter mit settings.avg_charge_price
+    cost_charge_price: float | None = None
+    ai_mode: str | None = None
 
 
 # Unter dieser Lademenge haengt das Verhaeltnis Entladen/Laden noch stark vom
@@ -101,6 +105,7 @@ def regulator_entities(registry: er.EntityRegistry, entry_id: str) -> dict[str, 
         found[key] = registry.async_get_entity_id("number", BSFAI_DOMAIN, f"{entry_id}_{key}")
     for key in (*STATUS_SENSOR_KEYS, *VALUE_SENSOR_KEYS, *HISTORY_SENSOR_KEYS):
         found[key] = registry.async_get_entity_id("sensor", BSFAI_DOMAIN, f"{BSFAI_DOMAIN}_{entry_id}_{key}")
+    found["ai_mode"] = registry.async_get_entity_id("select", BSFAI_DOMAIN, f"{entry_id}_ai_mode")
     return found
 
 
@@ -181,7 +186,7 @@ def entity_ids(hass: HomeAssistant, entry_id: str, config: Mapping[str, Any]) ->
 
 def watched_entities(entities: Mapping[str, Any]) -> list[str]:
     """Entities, deren Aenderung eine neue Berechnung ausloest."""
-    keys = ("price", "soc", "native_capacity", "native_pack_count", "battery_packs",
+    keys = ("price", "soc", "native_capacity", "native_pack_count", "battery_packs", "ai_mode",
             *REGULATOR_KEYS, *BATTERY_NUMBERS.values(), *VALUE_SENSOR_KEYS)
     return sorted({entities[key] for key in keys if entities.get(key)} | set(entities["native_packs"]))
 
@@ -248,8 +253,32 @@ def _battery(hass: HomeAssistant, config: Mapping[str, Any], entities: Mapping[s
     return result
 
 
-def _efficiency(hass: HomeAssistant, entities: Mapping[str, Any], notes: list[str]) -> float | None:
-    """Gemessener Wirkungsgrad seit Start: kWh aus dem Akku / kWh hinein."""
+def _stored_kwh(battery: Mapping[str, float | None] | None) -> float | None:
+    """Energie, die gerade ueber dem minimalen Ladestand im Akku steckt."""
+    if not battery:
+        return None
+    capacity, soc, soc_min = (battery.get(key) for key in ("capacity_kwh", "soc", "soc_min"))
+    if capacity is None or soc is None or soc_min is None:
+        return None
+    return max(0.0, soc - soc_min) / 100.0 * capacity
+
+
+def roundtrip_efficiency(charged: float, discharged: float, stored: float = 0.0) -> float:
+    """Wirkungsgrad hin und zurueck aus den Zaehlern, mit dem Akkuinhalt.
+
+    Was noch im Akku steckt, ist kein Verlust. Mit gleichem Wirkungsgrad w je
+    Richtung gilt: Inhalt = geladen x w - entladen / w. Nach w aufgeloest und
+    quadriert ergibt das den Wirkungsgrad hin und zurueck; ohne Inhalt bleibt
+    es bei entladen / geladen.
+    """
+    one_way = (stored + (stored * stored + 4.0 * charged * discharged) ** 0.5) / (2.0 * charged)
+    return one_way * one_way
+
+
+def _efficiency(hass: HomeAssistant, entities: Mapping[str, Any], notes: list[str],
+                battery: Mapping[str, float | None] | None = None) -> float | None:
+    """Gemessener Wirkungsgrad seit Start: kWh aus dem Akku / kWh hinein,
+    der aktuelle Akkuinhalt zaehlt dabei nicht als Verlust."""
     values = [_state_float(hass, entities.get(f"economics_total_{key}_kwh"))
               for key in ("grid_to_battery", "pv_to_battery", "battery_to_home", "battery_to_grid")]
     if any(value is None for value in values):
@@ -259,7 +288,13 @@ def _efficiency(hass: HomeAssistant, entities: Mapping[str, Any], notes: list[st
     if charged < MIN_EFFICIENCY_KWH or discharged <= 0.0:
         notes.append(f"Wirkungsgrad: erst {charged:.1f} kWh geladen (ab {MIN_EFFICIENCY_KWH:.0f} kWh) - ohne Ladeverluste")
         return None
-    ratio = discharged / charged
+    # Der Ladestand beim Start der Zaehler ist unbekannt; angenommen wird ein
+    # leerer Akku (minimaler Ladestand). Der Fehler daraus schrumpft mit jeder
+    # geladenen kWh.
+    stored = _stored_kwh(battery)
+    if stored is None:
+        notes.append("Wirkungsgrad: Akkuinhalt unbekannt - gerechnet ohne die Energie, die noch im Akku steckt")
+    ratio = roundtrip_efficiency(charged, discharged, stored or 0.0)
     if not 0.5 <= ratio <= 1.0:
         notes.append(f"Wirkungsgrad unplausibel ({ratio:.2f}) - ohne Ladeverluste")
         return None
@@ -294,6 +329,13 @@ def read(hass: HomeAssistant, entry_id: str, config: Mapping[str, Any], now: dat
     if avg_charge is None:
         avg_charge = _state_float(hass, entities.get("avg_charge_price"))
 
+    # BSFAIs laufender Ladepreis der aktuellen Akkufuellung (0 nach dem Leeren
+    # bis zum naechsten Laden) - sonst das Mittel seit Beginn
+    fill_price = _state_float(hass, entities.get("avg_charge_price"))
+    cost_charge = fill_price if fill_price is not None and fill_price > 0.0001 else avg_charge
+    mode_state = hass.states.get(entities["ai_mode"]) if entities.get("ai_mode") else None
+    battery = _battery(hass, config, entities, notes)
+
     expensive = _float(config.get(CONF_EXPENSIVE_THRESHOLD))
     settings = Settings(
         valley_factor=1.0 - discount / 100.0 if discount is not None else DEFAULT_VALLEY_FACTOR,
@@ -323,7 +365,9 @@ def read(hass: HomeAssistant, entry_id: str, config: Mapping[str, Any], now: dat
         currency=currency,
         live=live,
         entities=entities,
-        efficiency=_efficiency(hass, entities, notes),
-        battery=_battery(hass, config, entities, notes),
+        efficiency=_efficiency(hass, entities, notes, battery),
+        battery=battery,
         notes=notes,
+        cost_charge_price=cost_charge,
+        ai_mode=mode_state.state if mode_state and mode_state.state not in ("unknown", "unavailable") else None,
     )
