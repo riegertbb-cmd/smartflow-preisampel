@@ -639,7 +639,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     const fill = typeof L.cost_charge_price === "number" ? L.cost_charge_price : null;
     const base = fill !== null ? fill : avg;
     const costOut = base === null ? null : base / (eff || 1);
-    return { ...v, n: L.n, t0, step, unit, nowIndex, currency: L.currency, avg: base, eff, costOut, fill: fill !== null && fill !== avg, mode: L.ai_mode || null };
+    return { ...v, n: L.n, t0, step, unit, nowIndex, currency: L.currency, avg: base, eff, costOut, fill: fill !== null && fill !== avg, mode: L.ai_mode || null, load: Array.isArray(L.load_w) ? L.load_w : null };
   }
 
   _update() {
@@ -1476,10 +1476,11 @@ class SmartflowPreisampelCard extends HTMLElement {
     const usable = (B.soc_max - B.soc_min) / 100 * B.capacity_kwh;
     let energy = Math.max(0, Math.min(usable, (B.soc - B.soc_min) / 100 * B.capacity_kwh));
     let cost = V.costOut;
-    const outKwh = Math.min(B.base_load_w, B.max_discharge_w) / 1000 * 0.25, inKwh = B.max_charge_w / 1000 * 0.25;
+    // Erwarteter Hausverbrauch je Viertelstunde aus dem Profil der Integration, sonst BSFAIs Grundlast
+    const outKwh = (j) => Math.min(V.load && V.load[j] != null ? V.load[j] : B.base_load_w, B.max_discharge_w) / 1000 * 0.25, inKwh = B.max_charge_w / 1000 * 0.25;
     let save = 0;
     for (let j = Math.max(0, V.nowIndex); j < p.length; j++) {
-      if (p[j] >= effective[j] && energy > 1e-9) { const d = Math.min(energy, outKwh); energy -= d; save += d * (p[j] - cost); }
+      if (p[j] >= effective[j] && energy > 1e-9) { const d = Math.min(energy, outKwh(j)); energy -= d; save += d * (p[j] - cost); }
       else if (p[j] <= valley[j] && energy < usable - 1e-9 && laterMax[j] * (V.mode === "economic" ? PA_ECONOMIC_ROUNDTRIP : 1) >= p[j] * (1 + marginPct / 100)) {
         const grid = Math.min((usable - energy) / eff, inKwh), stored = grid * eff;
         cost = (cost * energy + p[j] * grid) / (energy + stored);
