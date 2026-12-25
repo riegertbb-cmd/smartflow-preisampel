@@ -22,7 +22,9 @@ const PA_DEFAULT_MARKUP = 35;
 // BSFAI rechnet im Modus "Wirtschaftlich" beim Netzladen selbst mit Verlusten
 // (decision_engine: ECONOMIC_MODE_ROUNDTRIP_EFFICIENCY = 0.90 * 0.90).
 const PA_ECONOMIC_ROUNDTRIP = 0.81;
-// Nur in diesen Modi zaehlt die Gewinnmarge ohne Verluste (unbekannt = aeltere BSFAI = Automatik)
+// Nur in diesen Modi gibt die Gewinnmarge allein das Netzladen frei (unbekannt =
+// aeltere BSFAI = Automatik). "Wirtschaftlich" zieht die Verluste schon selbst ab,
+// "Autarkie" und "Manuell" laden nicht nach Preis aus dem Netz.
 const PA_MARGIN_FLOOR_MODES = [null, "automatic", "winter"];
 const PA_TAG = "smartflow-preisampel-card";
 
@@ -1577,8 +1579,10 @@ class SmartflowPreisampelCard extends HTMLElement {
 
   // Im Modus Automatik rechnet BSFAI die Gewinnmarge ohne Akkuverluste: unter
   // 1 / Wirkungsgrad - 1 kostet ein Ladevorgang mehr, als er bringt. Optimieren
-  // hebt die Marge deshalb mindestens dorthin, senkt sie aber nie. Liefert den
-  // Hinweistext, wenn angehoben wurde.
+  // hebt die Marge deshalb mindestens dorthin, senkt sie aber nie. In den anderen
+  // Modi bleibt sie: dort wuerde die Untergrenze Verluste doppelt zaehlen
+  // (Wirtschaftlich) oder nur die Entladeschwelle verschieben (Autarkie, Manuell).
+  // Liefert den Hinweistext, wenn angehoben wurde.
   _raiseMargin(V) {
     const el = this.shadowRoot.querySelector('input[data-key="margin"]');
     if (!el || !V.eff || V.eff >= 1 || !PA_MARGIN_FLOOR_MODES.includes(V.mode)) return null;

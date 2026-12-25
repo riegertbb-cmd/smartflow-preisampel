@@ -64,7 +64,7 @@ function card({ mode = "automatic", margin = 10, eff = 0.88, fill = 0.243, avg =
   assert.strictEqual(c._sim.margin, 20);
   assert.ok(!c._optNote.includes("Gewinnmarge"));
 }
-// Wirtschaftlich, Autarkie, Manuell: BSFAI rechnet dort anders - Marge unveraendert
+// Wirtschaftlich zieht Verluste selbst ab, Autarkie und Manuell laden nicht nach Preis - Marge unveraendert
 for (const mode of ["economic", "summer", "manual"]) {
   const { c } = card({ mode });
   c._optimize();
