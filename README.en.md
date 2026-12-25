@@ -372,7 +372,9 @@ profit margin and base load it shows the current value, the suggestion and an �
 after a change by hand, or when it was last changed.
 
 Important: the sliders above belong to the simulation and only take effect with “Apply to BSFAI”. The switches in the
-box take effect at once. They are the same switches as on the traffic light's device page. Minimum gain and largest
+box take effect at once: when switched on, the traffic light recalculates right away and applies that one value if
+14 days have been observed and the other limits allow it (at most one step per value and price horizon). Otherwise
+the line names the reason. They are the same switches as on the traffic light's device page. Minimum gain and largest
 step per run are still set there. To hide the box, switch it off in the card settings (in YAML `show_auto: false`).
 
 ## Please note

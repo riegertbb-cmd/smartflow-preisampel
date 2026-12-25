@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.2.0.9";
+const PA_VERSION = "2.2.0.10";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 // Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
@@ -64,7 +64,7 @@ const PA_TEXT = {
     optimize_flat: (end, money, d, m) => `Bis ${end} bringt keine Einstellung mehr als ${money}. Schieber auf gemäßigte Werte gestellt (Abschlag ${d} %, Aufschlag ${m} %, nah am BSFAI-Standard).`,
     optimize_apply: "Wirkt erst nach „In BSFAI übernehmen“.",
     auto_title: "Automatische Pflege",
-    auto_hint: "Diese Schalter wirken sofort und sind nicht Teil der Simulation. An: Die Preisampel ändert den Wert in BSFAI selbst, sobald genug Tage beobachtet sind. Aus: Sie schlägt nur vor.",
+    auto_hint: "Diese Schalter wirken sofort und sind nicht Teil der Simulation. An: Die Preisampel rechnet sofort neu und ändert den Wert in BSFAI selbst, sobald genug Tage beobachtet sind. Aus: Sie schlägt nur vor.",
     auto_switch: "Auto",
     auto_now: "jetzt", auto_suggested: "Vorschlag",
     auto_base_load: "Grundlast", auto_away: "Abwesend (Urlaub)",
@@ -73,8 +73,15 @@ const PA_TEXT = {
     auto_row: {
       off: () => "nur Vorschlag",
       paused: (date) => `pausiert bis ${date}, weil der Wert von Hand geändert wurde`,
-      collecting: (left) => left === 1 ? "sammelt Daten, noch 1 Tag" : `sammelt Daten, noch ${left} Tage`,
+      collecting: (left, date) => `sammelt Daten, noch ${left === 1 ? "1 Tag" : `${left} Tage`}${date ? ` (ab etwa ${date})` : ""}`,
       active: () => "wird automatisch gepflegt",
+      same: () => "wird automatisch gepflegt, der Wert passt gerade",
+      no_gain: (money) => `eingeschaltet, heute aber kein Gewinn über ${money}`,
+      no_profile: () => "eingeschaltet, es gibt aber noch kein Verbrauchsprofil",
+      missing: () => "eingeschaltet, es fehlen aber Werte von BSFAI",
+      flat: () => "eingeschaltet, bei festem Preis gibt es nichts zu optimieren",
+      waiting: () => "eingeschaltet, wartet auf die erste Berechnung",
+      error: () => "eingeschaltet, die letzte Berechnung ist aber fehlgeschlagen",
       changed: (date, from, to) => `zuletzt geändert ${date}: ${from} → ${to}`,
     },
     auto_away_state: { on: "Abwesend-Profil gilt", detected: "niemand zu Hause erkannt, Abwesend-Profil gilt", off: "anwesend" },
@@ -142,7 +149,7 @@ const PA_TEXT = {
     optimize_flat: (end, money, d, m) => `Until ${end} no setting saves more than ${money}. Sliders set to moderate values (discount ${d} %, markup ${m} %, close to the BSFAI default).`,
     optimize_apply: "Takes effect only after “Apply to BSFAI”.",
     auto_title: "Automatic upkeep",
-    auto_hint: "These switches take effect at once and are not part of the simulation. On: the traffic light changes the value in BSFAI itself once enough days have been observed. Off: it only suggests.",
+    auto_hint: "These switches take effect at once and are not part of the simulation. On: the traffic light recalculates at once and changes the value in BSFAI itself once enough days have been observed. Off: it only suggests.",
     auto_switch: "Auto",
     auto_now: "now", auto_suggested: "suggested",
     auto_base_load: "Base load", auto_away: "Away (holiday)",
@@ -151,8 +158,15 @@ const PA_TEXT = {
     auto_row: {
       off: () => "suggestion only",
       paused: (date) => `paused until ${date} because the value was changed by hand`,
-      collecting: (left) => left === 1 ? "collecting data, 1 more day" : `collecting data, ${left} more days`,
+      collecting: (left, date) => `collecting data, ${left === 1 ? "1 more day" : `${left} more days`}${date ? ` (from about ${date})` : ""}`,
       active: () => "kept up to date automatically",
+      same: () => "kept up to date automatically, the value fits right now",
+      no_gain: (money) => `switched on, but no gain above ${money} today`,
+      no_profile: () => "switched on, but there is no consumption profile yet",
+      missing: () => "switched on, but values from BSFAI are missing",
+      flat: () => "switched on, nothing to optimise at a fixed price",
+      waiting: () => "switched on, waiting for the first calculation",
+      error: () => "switched on, but the last calculation failed",
       changed: (date, from, to) => `last changed ${date}: ${from} → ${to}`,
     },
     auto_away_state: { on: "away profile in use", detected: "nobody detected at home, away profile in use", off: "at home" },
@@ -1567,6 +1581,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       }
     }
     const A = this._hass.states[ids.autooptimierung], a = A.attributes || {}, s = a.suggestion || {};
+    const L = this._state()?.attributes?.ladder;
     const status = box.querySelector(".auto-status");
     status.textContent = this._autoError || t.auto_status[A.state] || "";
     status.classList.toggle("warn", !!this._autoError);
@@ -1586,8 +1601,13 @@ class SmartflowPreisampelCard extends HTMLElement {
       const need = a.days_needed || 0, have = r.key === "base_load" ? a.profile_days : a.days;
       const until = (a.paused_until || {})[r.key];
       const last = [...(a.log || [])].reverse().find((e) => e.value === r.key);
-      let text = !on ? t.auto_row.off() : until ? t.auto_row.paused(day(until))
-        : (have || 0) < need ? t.auto_row.collecting(need - (have || 0)) : t.auto_row.active();
+      // Die Integration nennt den Grund selbst (why); eine aeltere ohne das Attribut wird hier nachgebildet
+      const why = !on ? "off" : until ? "paused" : (have || 0) < need ? "collecting" : (a.why || {})[r.key] || "active";
+      const ready = (a.ready || {})[r.key];
+      let text = why === "paused" ? t.auto_row.paused(day(until))
+        : why === "collecting" ? t.auto_row.collecting(need - (have || 0), ready ? day(ready) : "")
+        : why === "no_gain" ? t.auto_row.no_gain(this._money(a.min_gain, L?.currency))
+        : (t.auto_row[why] || t.auto_row.active)();
       if (last) text += ` · ${t.auto_row.changed(day(last.time), fmt(last.old), fmt(last.new))}`;
       row.querySelector(".astate").textContent = text;
     }

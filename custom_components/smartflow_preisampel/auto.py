@@ -106,6 +106,8 @@ class Auto:
         self._forecast: dict[datetime, float] = {}
         self._outdoor: str | None = None
         self._running = False
+        # Gerade eingeschaltete Werte: bekommen sofort einen eigenen Lauf
+        self._pending: set[str] = set()
         # Stand des letzten Abrufs (Leiter, Entities)
         self.data: dict[str, Any] = {}
 
@@ -142,10 +144,19 @@ class Auto:
         self._save()
 
     def set_flag(self, key: str, value: bool) -> None:
+        changed = self.flags.get(key) != value
         self.flags[key] = value
         self._data["flags"] = dict(self.flags)
         self._save()
         async_dispatcher_send(self.hass, signal(self.entry_id))
+        # Einschalten wirkt sofort: ein Lauf nur fuer diesen Wert. "Abwesend"
+        # wechselt das Profil, also die Grundlast - in beide Richtungen.
+        wanted = [name for name, flag in SWITCH_FOR.items() if flag == key and value]
+        if key == "away" and changed:
+            wanted = ["base_load"]
+        if wanted:
+            self._pending.update(wanted)
+            self.hass.async_create_task(self.coordinator.async_request_refresh(), f"{DOMAIN} autooptimierung sofort")
 
     def set_min_gain(self, value: float) -> None:
         self.min_gain = value
@@ -324,13 +335,18 @@ class Auto:
         new_prices = last_end is None or end - last_end >= timedelta(hours=12)
         stale = last_run is None or now - last_run >= timedelta(hours=24)
         optimize = new_prices or (stale and end > now)
+        only: set[str] | None = None
+        if self._pending and not optimize:
+            # Sofortlauf nach dem Einschalten; ein planmaessiger Lauf erledigt die Werte ohnehin mit
+            only = set(self._pending)
+        self._pending.clear()
         # Das Profil auch ohne neuen Lauf frisch halten - die Karte rechnet damit
         interval = THERMAL_REFRESH if config.get(CONF_THERMAL) and config.get(CONF_OUTDOOR_TEMP) else PROFILE_REFRESH
         profile_due = bool(as_list(config.get(CONF_HOUSE_LOAD))) and (
             self._profile_at is None or now - self._profile_at >= interval)
-        if optimize or profile_due:
+        if optimize or profile_due or only:
             self._running = True
-            self.hass.async_create_task(self._run(config, end, now, optimize), f"{DOMAIN} autooptimierung")
+            self.hass.async_create_task(self._run(config, end, now, optimize, only), f"{DOMAIN} autooptimierung")
 
     def _current(self, key: str) -> float | None:
         entity_id = self.data.get("entities", {}).get(NUMBERS[key])
@@ -383,12 +399,22 @@ class Auto:
             return None
 
     # ---------- ein Lauf ----------
-    async def _run(self, config: dict[str, Any], end: datetime, now: datetime, optimize: bool = True) -> None:
+    async def _run(self, config: dict[str, Any], end: datetime, now: datetime, optimize: bool = True,
+                   only: set[str] | None = None) -> None:
+        """`only`: Sofortlauf nach dem Einschalten eines Schalters - rechnet den
+        Vorschlag neu und uebernimmt nur diese Werte. Er verschiebt den
+        planmaessigen Lauf nicht (Horizont und Laufzeit bleiben stehen)."""
         try:
             await self._refresh_profile(config, now)
             if optimize:
                 await self._suggest(end, now)
-                await self._apply(now)
+                await self._apply(now, end)
+            elif only:
+                planned = (self._data.get("horizon"), self._data.get("run_at"))
+                await self._suggest(end, now)
+                if planned[0] is not None:
+                    self._data["horizon"], self._data["run_at"] = planned
+                await self._apply(now, end, only)
         except Exception as err:  # noqa: BLE001
             self.status = "error"
             self.coordinator.note(logging.ERROR, f"Autooptimierung: {type(err).__name__}: {err}")
@@ -397,6 +423,9 @@ class Auto:
             self._data["status"] = self.status
             self._save()
             async_dispatcher_send(self.hass, signal(self.entry_id))
+            if self._pending:
+                # Waehrend des Laufs wurde ein weiterer Schalter eingeschaltet
+                self.hass.async_create_task(self.coordinator.async_request_refresh(), f"{DOMAIN} autooptimierung sofort")
 
     async def _suggest(self, end: datetime, now: datetime) -> None:
         ladder = self.data.get("ladder") or {}
@@ -473,8 +502,13 @@ class Auto:
         if today not in self._data["days"]:
             self._data["days"] = [*self._data["days"], today][-60:]
 
-    async def _apply(self, now: datetime) -> None:
+    async def _apply(self, now: datetime, end: datetime, only: set[str] | None = None) -> None:
+        """Vorschlag uebernehmen. Je Wert und Preisstand hoechstens ein Schritt
+        aus einem Sofortlauf - sonst liesse sich die Schrittgrenze durch Aus-
+        und Einschalten aushebeln."""
         s = self.suggestion or {}
+        stepped = self._data.setdefault("stepped", {})
+        stamp = end.isoformat()
         if self.status != "ok":
             targets: dict[str, float] = {}
         else:
@@ -489,10 +523,13 @@ class Auto:
             current = self._current(key)
             if current is None or abs(current - target) < 1e-6 or not self.may_apply(key, now):
                 continue
+            if only is not None and (key not in only or stepped.get(key) == stamp):
+                continue
             target = self._limited(key, current, target)
             if abs(current - target) < 1e-6:
                 continue
             if await self._write(key, target):
+                stepped[key] = stamp
                 reason = "absent_profile" if key == "base_load" and s.get("absent") else "auto"
                 self._note(now, key, current, target, reason, s.get("gain") if key in ("discount", "markup") else None)
 
@@ -524,6 +561,41 @@ class Auto:
             return "suggesting"
         return "active" if any(self.may_apply(key, now) for key in active) else "collecting"
 
+    def why(self, key: str, now: datetime) -> str:
+        """Warum ein Wert gerade (nicht) automatisch geaendert wird - fuer die Karte."""
+        if not self.flags.get(SWITCH_FOR[key]):
+            return "off"
+        if self.paused(key, now):
+            return "paused"
+        if (self.profile.days if key == "base_load" else self.days) < MIN_DAYS:
+            return "collecting"
+        s = self.suggestion or {}
+        if key == "base_load":
+            target = s.get("base_load")
+            if target is None:
+                return "no_profile"
+        else:
+            if self.status != "ok":
+                return self.status
+            if key != "margin" and s.get("gain", 0.0) < self.min_gain:
+                return "no_gain"
+            target = s.get(key)
+        current = self._current(key)
+        if current is None or target is None:
+            return "missing"
+        if key == "base_load":
+            target = load_profile.step_towards(current, target)
+        return "same" if abs(current - target) < 1e-6 else "active"
+
+    def ready(self, now: datetime) -> dict[str, str]:
+        """Ab wann ein eingeschalteter Wert uebernommen werden kann (ein Tag je Tag)."""
+        out = {}
+        for key in NUMBERS:
+            missing = MIN_DAYS - (self.profile.days if key == "base_load" else self.days)
+            if missing > 0:
+                out[key] = (dt_util.as_local(now).date() + timedelta(days=missing)).isoformat()
+        return out
+
     def summary(self, now: datetime) -> dict[str, Any]:
         return {"state": self.state(now), "suggestion": self.suggestion, "days": self.days, "days_needed": MIN_DAYS}
 
@@ -532,6 +604,8 @@ class Auto:
             "suggestion": self.suggestion,
             "days": self.days, "days_needed": MIN_DAYS,
             "profile_days": self.profile.days, "absent": self.absent(now),
+            "why": {key: self.why(key, now) for key in NUMBERS},
+            "ready": self.ready(now),
             "paused_until": {key: until for key, until in self._data.get("pause_until", {}).items() if self.paused(key, now)},
             "margin_minimum": self._data.get("margin_user"),
             "min_gain": self.min_gain,

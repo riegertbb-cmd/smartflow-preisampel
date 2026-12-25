@@ -378,7 +378,9 @@ den Schalter „Abwesend (Urlaub)“. Darunter steht je Wert, was gerade gilt: n
 Tage), pausiert nach einer Änderung von Hand, oder wann zuletzt geändert wurde.
 
 Wichtig: Die Schieber darüber gehören zur Simulation und wirken erst mit „In BSFAI übernehmen“. Die Schalter im Kasten
-wirken sofort. Es sind dieselben Schalter wie auf der Geräteseite der Preisampel. Mindestgewinn und größter Schritt je
+wirken sofort: Beim Einschalten rechnet die Preisampel gleich neu und übernimmt diesen einen Wert, wenn 14 Tage
+beobachtet sind und die übrigen Bremsen es zulassen (je Wert höchstens ein Schritt je Preisstand). Sonst nennt die
+Zeile den Grund. Es sind dieselben Schalter wie auf der Geräteseite der Preisampel. Mindestgewinn und größter Schritt je
 Lauf stellst du weiterhin dort ein. Wer den Kasten nicht möchte, schaltet ihn in den Karteneinstellungen aus
 („Schalter der Autooptimierung im Simulator anzeigen“, in YAML `show_auto: false`).
 

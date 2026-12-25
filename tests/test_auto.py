@@ -64,7 +64,9 @@ def make(prices=None, efficiency=0.857, mode="automatic", margin=15.0):
     hass.states.set(IDS["profit_margin_pct"], margin, min=0, max=100, step=1)
     hass.states.set(IDS["forecast_base_load"], 390, min=0, max=5000, step=10)
     notes = []
-    coordinator = SimpleNamespace(note=lambda level, message: notes.append(message))
+    async def refresh():
+        return None
+    coordinator = SimpleNamespace(note=lambda level, message: notes.append(message), async_request_refresh=refresh)
     a = auto_mod.Auto(hass, "entry", coordinator)
     if prices is None:
         # zwei Tage mit Nachttal und Abendspitze
@@ -343,6 +345,59 @@ async def test_heat_pump_with_too_little_data_stays_in_profile():
     await a._refresh_profile({"house_load": ["sensor.house"], "thermal_power": ["sensor.pump"],
                               "outdoor_temperature": "sensor.outside"}, NOW)
     assert a.thermal is None
+
+
+async def test_switching_on_runs_at_once_for_that_value_only():
+    hass, a, data, _ = await setup()
+    a.min_gain = 0.0
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    a.flags.update(auto_peak=True)
+    await cycle(hass, a, data)                       # planmaessiger Lauf: Aufschlag macht seinen Schritt
+    first = [call for call in hass.calls if call[0] == IDS["peak_factor"]]
+    assert len(first) == 1
+    planned = (a._data["horizon"], a._data["run_at"])
+    hass.calls.clear()
+    later = NOW + timedelta(minutes=15)
+    a.set_flag("auto_valley", True)
+    await cycle(hass, a, data, later)                # Sofortlauf
+    assert hass.calls and all(entity_id == IDS["valley_factor"] for entity_id, _ in hass.calls)
+    assert (a._data["horizon"], a._data["run_at"]) == planned   # der planmaessige Lauf verschiebt sich nicht
+    # Aus- und Einschalten bringt keinen zweiten Schritt beim selben Preisstand
+    hass.calls.clear()
+    a.set_flag("auto_valley", False)
+    a.set_flag("auto_valley", True)
+    await cycle(hass, a, data, later + timedelta(minutes=15))
+    assert hass.calls == []
+
+
+async def test_second_switch_during_a_run_is_not_lost():
+    hass, a, data, _ = await setup()
+    a.min_gain = 0.0
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    await cycle(hass, a, data)
+    a.set_flag("auto_valley", True)
+    a.on_update(data, {}, NOW)                       # Lauf fuer den Abschlag beginnt
+    a.set_flag("auto_margin", True)                  # waehrenddessen der zweite Schalter
+    a.on_update(data, {}, NOW)                       # laeuft noch: nichts verschlucken
+    assert a._pending == {"margin"}
+    while hass.tasks:
+        await hass.tasks.pop(0)
+    await cycle(hass, a, data)
+    assert any(entity_id == IDS["profit_margin_pct"] for entity_id, _ in hass.calls)
+
+
+async def test_why_names_the_reason():
+    hass, a, data, _ = await setup()
+    await cycle(hass, a, data)
+    assert a.why("discount", NOW) == "off"
+    a.flags.update(auto_valley=True, auto_base_load=True)
+    assert a.why("discount", NOW) == "collecting" and a.ready(NOW)["discount"] > NOW.date().isoformat()
+    a._data["days"] = [f"d{i}" for i in range(MIN_DAYS)]
+    a.min_gain = 1000.0
+    assert a.why("discount", NOW) == "no_gain"
+    a.min_gain = 0.0
+    assert a.why("discount", NOW) in ("active", "same")
+    assert a.why("base_load", NOW) == "collecting"
 
 
 async def main():
