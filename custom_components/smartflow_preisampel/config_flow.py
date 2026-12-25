@@ -7,7 +7,8 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState, ConfigFlow, ConfigFlowResult
-from homeassistant.helpers import selector
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.util import dt as dt_util
 
 from .bsfai import currency_code
@@ -33,6 +34,7 @@ from .const import (
     SOURCE_KEYS,
     default_expensive_threshold,
 )
+from .detect import wallbox_power_sensors
 from .prices import forecast_points
 
 
@@ -44,6 +46,25 @@ def _number(minimum: float, maximum: float, unit: str) -> selector.NumberSelecto
     return selector.NumberSelector(selector.NumberSelectorConfig(
         min=minimum, max=maximum, step="any", mode=selector.NumberSelectorMode.BOX,
         unit_of_measurement=unit))
+
+
+def detected_wallboxes(hass: HomeAssistant) -> list[str]:
+    """Leistungssensoren erkannter Wallboxen - als Vorschlag fuer die Grossverbraucher."""
+    entries = []
+    for entry in er.async_get(hass).entities.values():
+        if entry.domain != "sensor" or entry.disabled:
+            continue
+        state = hass.states.get(entry.entity_id)
+        attributes = state.attributes if state else {}
+        entries.append({
+            "entity_id": entry.entity_id,
+            "name": entry.name or entry.original_name or attributes.get("friendly_name"),
+            "platform": entry.platform,
+            "device_id": entry.device_id,
+            "unit": attributes.get("unit_of_measurement") or entry.unit_of_measurement,
+            "state_class": attributes.get("state_class") or (entry.capabilities or {}).get("state_class"),
+        })
+    return wallbox_power_sensors(entries)
 
 
 class PreisampelConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -82,7 +103,8 @@ class PreisampelConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None and not errors:
             return self.async_create_entry(
                 title=self._title, data={CONF_BSFAI_ENTRY: self._bsfai_entry_id, **user_input})
-        return self._form("sources", user_input or {}, errors)
+        # Bei der Ersteinrichtung erkannte Wallboxen vorschlagen
+        return self._form("sources", user_input or {CONF_LOAD_EXCLUDE: detected_wallboxes(self.hass)}, errors)
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])

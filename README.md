@@ -271,6 +271,55 @@ mitläuft (z. B. „20 % · 3,8 ct/kWh“). BSFAI nutzt die Gewinnmarge an zwei 
   Peak-Schwelle). Bei günstig geladenem Akku verschiebt der Regler die Entladeschwelle deshalb nur wenig; wichtig
   wird er an Tagen, an denen die Strompreise nah an den Akku-Kosten liegen.
 
+## Autooptimierung, Verbrauchsprofil und Großverbraucher
+
+Die Preisampel rechnet „Optimieren“ auch selbst, sobald neue Preise für den nächsten Tag da sind, und zeigt den
+Vorschlag unter dem Knopf an. Am Gerät „Preisampel“ gibt es dafür Schalter – alle sind anfangs **aus**:
+
+| Schalter | An bedeutet |
+|---|---|
+| Tal-Abschlag / Peak-Aufschlag automatisch pflegen | Der Vorschlag wird in BSFAI übernommen |
+| Gewinnmarge automatisch pflegen | Die Marge folgt dem Verlustausgleich (1 ÷ Wirkungsgrad − 1), nie unter deinen eigenen Wert |
+| Grundlast automatisch pflegen | BSFAIs „Prognose-Grundlast“ folgt dem gemessenen Verbrauch |
+| Abwesend (Urlaub) | Es gilt der Verbrauch eines leeren Hauses |
+
+Aus heißt: nur Vorschlag. An heißt: Übernahme, aber erst nach **14 Tagen** Beobachtung. Dazu kommen Bremsen:
+ein **Mindestgewinn** (darunter bleiben Abschlag und Aufschlag, wie sie sind), ein **größter Schritt je Lauf**
+(Standard 5 Prozentpunkte), feste Grenzen (Abschlag 5–40 %, Aufschlag 10–80 %) und eine Pause von 7 Tagen, wenn du
+einen Regler von Hand änderst. Jede Änderung steht im Protokoll des Sensors „Autooptimierung“. Bei einem festen
+Strompreis passiert nichts.
+
+### Verbrauchsprofil
+
+Die Ersparnis-Schätzung rechnet ohne weitere Angaben mit BSFAIs fester Grundlast. Trägst du unter
+**Neu konfigurieren** den **Hausverbrauch** ein, lernt die Preisampel aus der Langzeitstatistik der letzten sechs
+Wochen den üblichen Verbrauch je Wochentag und Stunde (Median). Anfangs gilt ein grobes Profil für Werktag und
+Wochenende; je mehr Tage ein Wochentag hat, desto mehr zählt sein eigenes Profil – ab sechs Tagen ganz. Feiertage
+(Land und Bundesland wählbar) sowie Heiligabend und Silvester zählen wie Sonntage.
+
+- **Hausverbrauch:** entweder ein Sensor, der den Verbrauch des Hauses misst, oder mehrere, deren Summe ihn ergibt,
+  z. B. Netzleistung (Bezug +, Einspeisung −) **und** Akku-Ausgang. Der erste Sensor ist die Hauptmessung. Fehlt
+  einem weiteren für eine Stunde der Verlauf – etwa weil es den Akku damals noch nicht gab –, zählt er als 0.
+- **Großverbraucher:** alles, was im Hausverbrauch steckt, aber nicht zum üblichen Verbrauch gehört und nicht aus
+  dem Akku versorgt werden soll: Wallbox, Wärmepumpe, Poolpumpe, auch die Ladeleistung des Akkus selbst. Sie werden
+  abgezogen. Misst dein Hausverbrauchs-Sensor die Wallbox gar nicht mit, gehört sie **nicht** hinein.
+- Je Gerät **nur den Gesamtwert** wählen, nicht zusätzlich die Phasen oder eine Aufteilung je Fahrzeug – sonst
+  wird doppelt abgezogen.
+- Bei der Ersteinrichtung sind erkannte Wallboxen (go-e, Easee, Wallbox, openWB, evcc, KEBA, Zaptec u. a.)
+  vorausgewählt. Ist die Zuordnung nicht eindeutig, bleibt das Feld leer.
+- Die Sensoren brauchen eine Langzeitstatistik (Leistung in W oder kW, `state_class: measurement`). Ein neu
+  angelegter Sensor hat noch keinen Verlauf; das Profil entsteht dann erst mit der Zeit, bis dahin gilt die
+  Grundlast aus BSFAI.
+
+Beispiel: Netzzähler `sensor.netz_leistung` und Akku `sensor.akku_ac_ausgang` als Hausverbrauch,
+`sensor.wallbox_gesamtleistung` und `sensor.akku_ac_eingang` als Großverbraucher.
+
+### Abwesenheit
+
+Unter **Wer zu Hause sein kann** wählst du Personen, Tracker oder Schalter. Sind alle länger als 24 Stunden weg –
+oder ist der Schalter „Abwesend (Urlaub)“ an –, zählen diese Tage nicht ins normale Profil, und die Schätzung
+rechnet mit dem Verbrauch eines leeren Hauses (anfangs aus den Nachtstunden geschätzt).
+
 ## Bitte beachten
 
 - **Abhängigkeit von BSFAI:** Die Preisampel liest die Entities von BSFAI und baut deren Formeln nach. Ein BSFAI-Update

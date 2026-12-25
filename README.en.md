@@ -268,6 +268,54 @@ you move it (e.g. “20 % · 3.8 ct/kWh”). BSFAI uses the profit margin in two
   threshold). With a cheaply charged battery the setting therefore moves the discharge threshold only a little; it
   matters on days when electricity prices are close to the battery cost.
 
+## Auto-optimisation, load profile and large consumers
+
+The Preisampel also runs “Optimise” by itself as soon as prices for the next day arrive, and shows the suggestion
+below the button. The “Preisampel” device has switches for this – all of them are **off** at first:
+
+| Switch | On means |
+|---|---|
+| Maintain valley discount / peak markup automatically | The suggestion is applied to BSFAI |
+| Maintain profit margin automatically | The margin follows the loss compensation (1 ÷ efficiency − 1), never below your own value |
+| Maintain base load automatically | BSFAI's forecast base load follows the measured consumption |
+| Away (holiday) | The consumption of an empty house applies |
+
+Off means suggestion only. On means applying, but only after **14 days** of observation. There are brakes as well:
+a **minimum gain** (below it discount and markup stay as they are), a **largest step per run** (default 5
+percentage points), fixed limits (discount 5–40 %, markup 10–80 %) and a pause of 7 days when you change a setting
+by hand. Every change is listed in the log of the “Auto-optimisation” sensor. Nothing happens with a fixed price.
+
+### Load profile
+
+Without further input the saving estimate uses BSFAI's fixed base load. If you enter the **house consumption**
+under **Reconfigure**, the Preisampel learns the usual consumption per weekday and hour (median) from the long-term
+statistics of the last six weeks. At first a coarse profile for workdays and weekends applies; the more days a
+weekday has, the more its own profile counts – fully from six days on. Public holidays (country and state
+selectable) as well as Christmas Eve and New Year's Eve count like Sundays.
+
+- **House consumption:** either one sensor that measures the consumption of the house, or several whose sum gives
+  it, e.g. grid power (import +, export −) **and** battery output. The first sensor is the main measurement. If
+  another one has no history for an hour – for instance because the battery did not exist yet – it counts as 0.
+- **Large consumers:** everything that is part of the house consumption but not of the usual consumption and should
+  not be supplied from the battery: wallbox, heat pump, pool pump, also the charging power of the battery itself.
+  They are subtracted. If your house consumption sensor does not include the wallbox at all, it does **not**
+  belong here.
+- Pick **only the total** per device, not the phases or a split per vehicle as well – otherwise it is subtracted
+  twice.
+- During first setup detected wallboxes (go-e, Easee, Wallbox, openWB, evcc, KEBA, Zaptec and others) are
+  preselected. If the assignment is not unambiguous, the field stays empty.
+- The sensors need long-term statistics (power in W or kW, `state_class: measurement`). A newly created sensor has
+  no history yet; the profile then only builds up over time, until then BSFAI's base load applies.
+
+Example: grid meter `sensor.grid_power` and battery `sensor.battery_ac_output` as house consumption,
+`sensor.wallbox_total_power` and `sensor.battery_ac_input` as large consumers.
+
+### Absence
+
+Under **Who can be at home** you choose persons, trackers or switches. If everyone is away for more than 24 hours –
+or the “Away (holiday)” switch is on – those days stay out of the normal profile, and the estimate uses the
+consumption of an empty house (estimated from the night hours at first).
+
 ## Please note
 
 - **Dependence on BSFAI:** the price traffic light reads BSFAI's entities and re-implements its formulas. A BSFAI update
