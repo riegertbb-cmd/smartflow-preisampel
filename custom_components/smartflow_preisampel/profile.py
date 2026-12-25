@@ -1,8 +1,11 @@
 """Verbrauchsprofil des Hauses je Tageszeit aus Stundenmitteln.
 
 Reine Rechenlogik ohne Home-Assistant-Abhaengigkeit. Je Stunde der Median
-ueber die letzten Wochen, Werktag und Wochenende getrennt. Tage, an denen
-niemand zu Hause war, zaehlen nicht ins normale Profil, sondern in ein eigenes.
+ueber die letzten Wochen: ein grobes Profil (Werktag, Wochenende) und eines je
+Wochentag. Solange ein Wochentag erst wenige Messtage hat, gilt ueberwiegend
+das grobe Profil; mit jedem weiteren Tag zaehlt der Wochentag mehr. Feiertage
+zaehlen wie Sonntage und nicht zu ihrem Wochentag. Tage, an denen niemand zu
+Hause war, zaehlen nicht ins normale Profil, sondern in ein eigenes.
 """
 
 from __future__ import annotations
@@ -17,6 +20,14 @@ MIN_DAYS_PER_HOUR = 3
 # Nachtstunden, aus denen der Verbrauch bei Abwesenheit geschaetzt wird,
 # solange es noch keine Abwesenheitstage im Verlauf gibt
 NIGHT_HOURS = (1, 2, 3, 4)
+# Ab so vielen Messtagen gilt allein das Profil des Wochentags
+FULL_WEEKDAY_DAYS = 6
+SUNDAY = 6
+
+
+def day_index(day: date, holiday: bool = False) -> int:
+    """0 = Montag ... 6 = Sonntag; Feiertage sind Sonntage."""
+    return SUNDAY if holiday else day.weekday()
 
 
 @dataclass
@@ -26,14 +37,32 @@ class Profile:
     absent: list[float | None] = field(default_factory=lambda: [None] * 24)
     days: int = 0
     absent_days: int = 0
+    # [Montag ... Sonntag] x 24 Stunden: Median und Zahl der Messtage dahinter
+    weekday: list[list[float | None]] = field(default_factory=lambda: [[None] * 24 for _ in range(7)])
+    weekday_days: list[list[int]] = field(default_factory=lambda: [[0] * 24 for _ in range(7)])
 
-    def load(self, when: datetime, absent: bool = False) -> float | None:
+    def _coarse(self, index: int, hour: int) -> float | None:
+        weekend = index >= 5
+        value = self.normal[weekend][hour]
+        return value if value is not None else self.normal[not weekend][hour]
+
+    def value(self, index: int, hour: int) -> float | None:
+        """Wert fuer Wochentag `index`: stufenlos zwischen grobem Profil und
+        dem des Wochentags, je nachdem wie viele Messtage der schon hat."""
+        coarse = self._coarse(index, hour)
+        own = self.weekday[index][hour]
+        if own is None:
+            return coarse
+        if coarse is None:
+            return own
+        share = min(1.0, self.weekday_days[index][hour] / FULL_WEEKDAY_DAYS)
+        return share * own + (1 - share) * coarse
+
+    def load(self, when: datetime, absent: bool = False, holiday: bool = False) -> float | None:
         """Erwarteter Verbrauch in W zur Ortszeit `when`."""
         if absent:
             return self.absent[when.hour] if self.absent[when.hour] is not None else self.night()
-        weekend = when.weekday() >= 5
-        value = self.normal[weekend][when.hour]
-        return value if value is not None else self.normal[not weekend][when.hour]
+        return self.value(day_index(when.date(), holiday), when.hour)
 
     def night(self) -> float | None:
         """Kleinster Nachtwert des normalen Profils - Schaetzung fuer ein leeres Haus."""
@@ -54,13 +83,17 @@ class Profile:
         def rounded(row: list[float | None]) -> list[int | None]:
             return [None if value is None else round(value) for value in row]
         return {"workday": rounded(self.normal[0]), "weekend": rounded(self.normal[1]),
+                "weekdays": [rounded([self.value(index, hour) for hour in range(24)]) for index in range(7)],
                 "absent": rounded(self.absent), "days": self.days, "absent_days": self.absent_days}
 
 
-def build(samples: Iterable[tuple[datetime, float]], absent_days: Iterable[date] = ()) -> Profile:
+def build(samples: Iterable[tuple[datetime, float]], absent_days: Iterable[date] = (),
+          holidays: Iterable[date] = ()) -> Profile:
     """samples: (Beginn der Stunde in Ortszeit, mittlere Leistung in W)."""
     away = set(absent_days)
+    free = set(holidays)
     normal: list[list[list[float]]] = [[[] for _ in range(24)] for _ in range(2)]
+    weekday: list[list[list[float]]] = [[[] for _ in range(24)] for _ in range(7)]
     absent: list[list[float]] = [[] for _ in range(24)]
     days: set[date] = set()
     gone: set[date] = set()
@@ -73,16 +106,20 @@ def build(samples: Iterable[tuple[datetime, float]], absent_days: Iterable[date]
             absent[start.hour].append(value)
             gone.add(day)
         else:
-            normal[start.weekday() >= 5][start.hour].append(value)
+            index = day_index(day, day in free)
+            normal[index >= 5][start.hour].append(value)
+            weekday[index][start.hour].append(value)
             days.add(day)
 
-    def med(values: list[float]) -> float | None:
-        return median(values) if len(values) >= MIN_DAYS_PER_HOUR else None
+    def med(values: list[float], minimum: int = MIN_DAYS_PER_HOUR) -> float | None:
+        return median(values) if len(values) >= minimum else None
 
     return Profile(
         normal=[[med(hour) for hour in row] for row in normal],
         absent=[med(hour) for hour in absent],
-        days=len(days), absent_days=len(gone))
+        days=len(days), absent_days=len(gone),
+        weekday=[[med(hour, 2) for hour in row] for row in weekday],
+        weekday_days=[[len(hour) for hour in row] for row in weekday])
 
 
 def step_towards(current: float, target: float, max_share: float = 0.10, min_step: float = 10.0,

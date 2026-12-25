@@ -19,17 +19,22 @@ CONF_PACK_CAPACITY = "pack_capacity_kwh"
 # Ebenso: in BSFAI von Hand eingetragene Groesse, falls die Sensoren keine liefern
 CONF_CAPACITY_FALLBACK = "capacity_fallback_kwh"
 
-# Fuer das Verbrauchsprofil: Hausverbrauch in W, davon abzuziehende Verbraucher
-# (Wallbox, Akkuladung), und wer zu Hause sein kann (Personen, Tracker, Schalter)
+# Fuer das Verbrauchsprofil: Sensoren in W, deren Summe der Hausverbrauch ist
+# (z. B. Netz + Akku-Ausgang), davon abzuziehende (Wallbox, Akkuladung), und wer zu Hause sein kann (Personen, Tracker, Schalter)
 CONF_HOUSE_LOAD = "house_load"
 CONF_LOAD_EXCLUDE = "house_load_exclude"
 CONF_PRESENCE = "presence"
+# Feiertage zaehlen im Profil wie Sonntage: Land und Bundesland/Region
+CONF_HOLIDAY_COUNTRY = "holiday_country"
+CONF_HOLIDAY_SUBDIV = "holiday_subdivision"
+# Tage, die wie Feiertage zaehlen, ohne gesetzlich welche zu sein (Monat, Tag)
+EXTRA_HOLIDAYS = ((12, 24), (12, 31))
 
 # Felder des Einrichtungsformulars
 SOURCE_KEYS = (
     CONF_PRICE_ENTITY, CONF_SOC_ENTITY, CONF_BATTERY_POWER, CONF_GRID_POWER, CONF_GRID_IMPORT,
     CONF_PV, CONF_ADDITIONAL_CHARGE, CONF_ADDITIONAL_DISCHARGE, CONF_CAPACITY, CONF_EXPENSIVE_THRESHOLD,
-    CONF_HOUSE_LOAD, CONF_LOAD_EXCLUDE, CONF_PRESENCE,
+    CONF_HOUSE_LOAD, CONF_LOAD_EXCLUDE, CONF_PRESENCE, CONF_HOLIDAY_COUNTRY, CONF_HOLIDAY_SUBDIV,
 )
 
 # Schalter der Autooptimierung (alle anfangs aus) und "Abwesend"

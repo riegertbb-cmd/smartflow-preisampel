@@ -22,16 +22,19 @@
           "additional_battery_discharge": "Second battery: discharging power",
           "capacity_kwh": "Usable battery size",
           "expensive_threshold": "\"Expensive\" threshold",
-          "house_load": "House consumption (W) for the load profile",
+          "house_load": "House consumption (W): sensors that are added up",
           "house_load_exclude": "Subtract from it (W), e.g. wallbox and battery charging",
-          "presence": "Who can be at home (persons, trackers, switches)"
+          "presence": "Who can be at home (persons, trackers, switches)",
+          "holiday_country": "Public holidays: country",
+          "holiday_subdivision": "Public holidays: state/region (code, e.g. BW)"
         },
         "data_description": {
           "capacity_kwh": "Needed for savings in money and for Optimise. May stay empty if it was taken over from an earlier version or Battery SmartFlow AI connects to the device directly.",
           "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it.",
-          "house_load": "The history of the last weeks yields the usual consumption per time of day, separately for workdays and weekends. It replaces the fixed base load in the estimate. Leave empty to keep the base load of Battery SmartFlow AI.",
+          "house_load": "Either one sensor for the house consumption or several whose sum gives it, e.g. signed grid power and battery output. The first is the main measurement; if another is missing for an hour it counts as 0. The history of the last weeks yields the usual consumption per weekday and time of day. Leave empty to keep the base load of Battery SmartFlow AI.",
           "house_load_exclude": "Consumers that are part of the house consumption but should not be supplied from the battery.",
-          "presence": "If everyone is away for more than 24 hours, the house counts as absent: those days stay out of the normal profile, and the estimate uses the consumption of an empty house."
+          "presence": "If everyone is away for more than 24 hours, the house counts as absent: those days stay out of the normal profile, and the estimate uses the consumption of an empty house.",
+          "holiday_country": "Public holidays count like Sundays in the load profile, as do Christmas Eve and New Year's Eve."
         }
       },
       "reconfigure": {
@@ -48,16 +51,19 @@
           "additional_battery_discharge": "Second battery: discharging power",
           "capacity_kwh": "Usable battery size",
           "expensive_threshold": "\"Expensive\" threshold",
-          "house_load": "House consumption (W) for the load profile",
+          "house_load": "House consumption (W): sensors that are added up",
           "house_load_exclude": "Subtract from it (W), e.g. wallbox and battery charging",
-          "presence": "Who can be at home (persons, trackers, switches)"
+          "presence": "Who can be at home (persons, trackers, switches)",
+          "holiday_country": "Public holidays: country",
+          "holiday_subdivision": "Public holidays: state/region (code, e.g. BW)"
         },
         "data_description": {
           "capacity_kwh": "Needed for savings in money and for Optimise. May stay empty if it was taken over from an earlier version or Battery SmartFlow AI connects to the device directly.",
           "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it.",
-          "house_load": "The history of the last weeks yields the usual consumption per time of day, separately for workdays and weekends. It replaces the fixed base load in the estimate. Leave empty to keep the base load of Battery SmartFlow AI.",
+          "house_load": "Either one sensor for the house consumption or several whose sum gives it, e.g. signed grid power and battery output. The first is the main measurement; if another is missing for an hour it counts as 0. The history of the last weeks yields the usual consumption per weekday and time of day. Leave empty to keep the base load of Battery SmartFlow AI.",
           "house_load_exclude": "Consumers that are part of the house consumption but should not be supplied from the battery.",
-          "presence": "If everyone is away for more than 24 hours, the house counts as absent: those days stay out of the normal profile, and the estimate uses the consumption of an empty house."
+          "presence": "If everyone is away for more than 24 hours, the house counts as absent: those days stay out of the normal profile, and the estimate uses the consumption of an empty house.",
+          "holiday_country": "Public holidays count like Sundays in the load profile, as do Christmas Eve and New Year's Eve."
         }
       }
     },

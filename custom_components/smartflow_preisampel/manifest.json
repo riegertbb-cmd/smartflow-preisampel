@@ -9,6 +9,6 @@
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/spikesch/smartflow-preisampel/issues",
-  "requirements": [],
-  "version": "2.2.0.4"
+  "requirements": ["holidays"],
+  "version": "2.2.0.5"
 }

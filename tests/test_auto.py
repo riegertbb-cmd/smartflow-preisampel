@@ -257,6 +257,18 @@ async def test_absent_after_24_hours():
     assert a.absent(NOW)
 
 
+async def test_holiday_dates():
+    days = auto_mod.holiday_dates(None, None, [2026])
+    assert days == {auto_mod.date(2026, 12, 24), auto_mod.date(2026, 12, 31)}
+    try:
+        import holidays  # noqa: F401
+    except ImportError:
+        return
+    bw = auto_mod.holiday_dates("DE", "BW", [2026, 2027])
+    assert auto_mod.date(2027, 1, 6) in bw and auto_mod.date(2026, 12, 25) in bw and auto_mod.date(2026, 12, 24) in bw
+    assert auto_mod.date(2027, 1, 6) not in auto_mod.holiday_dates("DE", "NW", [2027])
+
+
 async def main():
     async def no_sleep(_seconds):
         return None

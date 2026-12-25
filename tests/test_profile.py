@@ -57,6 +57,28 @@ def test_absent_without_history_uses_night():
     assert p.base_load(absent=True) == 220
 
 
+def test_weekday_profile_grows_with_data():
+    # freitags ab 13 Uhr mehr Verbrauch (kurzer Arbeitstag)
+    def value(t):
+        return 900 if t.weekday() == 4 and t.hour >= 13 else 400
+    two = profile.build(samples(14, value))          # 2 Freitage: ein Drittel Wochentag
+    assert round(two.load(datetime(2026, 12, 18, 15))) == round(900 / 3 + 400 * 2 / 3)
+    six = profile.build(samples(42, value))          # 6 Freitage: ganz Wochentag
+    assert six.load(datetime(2026, 12, 18, 15)) == 900
+    assert six.load(datetime(2026, 12, 17, 15)) == 400
+
+
+def test_holidays_count_as_sundays():
+    xmas = {date(2026, 12, 24), date(2026, 12, 25)}  # Donnerstag, Freitag
+    def value(t):
+        return 1000 if t.weekday() == 6 or t.date() in xmas else 400
+    p = profile.build(samples(42, value), holidays=xmas)
+    assert p.load(datetime(2026, 12, 17, 12)) == 400                 # Donnerstage bleiben sauber
+    assert p.load(datetime(2027, 1, 1, 12), holiday=True) == 1000    # Neujahr wie Sonntag
+    assert p.load(datetime(2027, 1, 1, 12)) == 400
+    assert p.weekday_days[6][12] == 8                                # 6 Sonntage + 2 Feiertage
+
+
 def test_small_steps_within_limits():
     assert profile.step_towards(390, 620) == 430   # hoechstens 10 %
     assert profile.step_towards(390, 400) == 400

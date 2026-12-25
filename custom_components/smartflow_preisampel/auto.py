@@ -24,12 +24,15 @@ from . import optimizer, profile as load_profile
 from .const import (
     AUTO_KEYS,
     AUTO_LIMITS,
+    CONF_HOLIDAY_COUNTRY,
+    CONF_HOLIDAY_SUBDIV,
     CONF_HOUSE_LOAD,
     CONF_LOAD_EXCLUDE,
     CONF_PRESENCE,
     DEFAULT_MAX_STEP,
     DEFAULT_MIN_GAIN,
     DOMAIN,
+    EXTRA_HOLIDAYS,
     MIN_DAYS,
     PAUSE_DAYS,
     PROFILE_DAYS,
@@ -53,6 +56,24 @@ LOG_LENGTH = 50
 SIGNAL = f"{DOMAIN}_auto"
 
 
+def as_list(value: Any) -> list[str]:
+    """Ein Feld, das frueher ein einzelner Sensor war und jetzt mehrere haelt."""
+    if not value:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
+def holiday_dates(country: str | None, subdivision: str | None, years: list[int]) -> set[date]:
+    """Feiertage der Jahre; Heiligabend und Silvester zaehlen dazu. Ohne Land
+    oder ohne das Paket `holidays` nur diese beiden."""
+    days = {date(year, month, day) for year in years for month, day in EXTRA_HOLIDAYS}
+    if country:
+        import holidays  # noqa: PLC0415 - gross, nur hier gebraucht
+
+        days |= set(holidays.country_holidays(country, subdiv=subdivision or None, years=years).keys())
+    return days
+
+
 def signal(entry_id: str) -> str:
     return f"{SIGNAL}_{entry_id}"
 
@@ -71,6 +92,7 @@ class Auto:
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry_id}.auto")
         self._data: dict[str, Any] = {}
         self._profile_at: datetime | None = None
+        self._holidays: set[date] = set()
         self._running = False
         # Stand des letzten Abrufs (Leiter, Entities)
         self.data: dict[str, Any] = {}
@@ -162,7 +184,8 @@ class Auto:
     def loads(self, slots: list[tuple[datetime, float]], now: datetime) -> list[float | None] | None:
         """Erwarteter Hausverbrauch je Slot - None, solange es kein Profil gibt."""
         absent = self.absent(now)
-        values = [self.profile.load(dt_util.as_local(start), absent) for start, _ in slots]
+        local = [dt_util.as_local(start) for start, _ in slots]
+        values = [self.profile.load(when, absent, when.date() in self._holidays) for when in local]
         if all(value is None for value in values):
             return None
         return [None if value is None else round(value, 1) for value in values]
@@ -170,18 +193,25 @@ class Auto:
     async def _refresh_profile(self, config: dict[str, Any], now: datetime) -> None:
         if self._profile_at is not None and now - self._profile_at < PROFILE_REFRESH:
             return
-        house = config.get(CONF_HOUSE_LOAD)
-        if not house:
+        add = as_list(config.get(CONF_HOUSE_LOAD))
+        if not add:
             return
         self._profile_at = now
-        exclude = list(config.get(CONF_LOAD_EXCLUDE) or [])
+        minus = as_list(config.get(CONF_LOAD_EXCLUDE))
+        years = [now.year - 1, now.year, now.year + 1]
+        try:
+            self._holidays = await self.hass.async_add_executor_job(
+                holiday_dates, config.get(CONF_HOLIDAY_COUNTRY), config.get(CONF_HOLIDAY_SUBDIV), years)
+        except Exception as err:  # noqa: BLE001
+            self._holidays = holiday_dates(None, None, years)
+            self.coordinator.note(logging.WARNING, f"Feiertage nicht bestimmbar ({type(err).__name__}: {err})")
         try:
             from homeassistant.components.recorder import get_instance
             from homeassistant.components.recorder.statistics import statistics_during_period
 
             start = dt_util.as_utc(dt_util.start_of_local_day(now) - timedelta(days=PROFILE_DAYS))
             rows = await get_instance(self.hass).async_add_executor_job(
-                statistics_during_period, self.hass, start, None, {house, *exclude}, "hour", None, {"mean"})
+                statistics_during_period, self.hass, start, None, {*add, *minus}, "hour", None, {"mean"})
         except Exception as err:  # noqa: BLE001
             self.coordinator.note(logging.WARNING, f"Verbrauchsprofil: Statistik nicht lesbar ({type(err).__name__}: {err})")
             return
@@ -192,17 +222,18 @@ class Auto:
             factor = 1000.0 if unit.lower() == "kw" else 1.0
             return {row["start"]: row["mean"] * factor for row in rows.get(entity_id, []) if row.get("mean") is not None}
 
-        total = series(house)
-        minus = [series(entity_id) for entity_id in exclude]
-        samples = []
-        for stamp, watts in total.items():
-            # Fehlt einem abgezogenen Verbraucher die Stunde, zaehlt sie nicht
-            if any(stamp not in other for other in minus):
-                continue
-            samples.append((dt_util.as_local(dt_util.utc_from_timestamp(stamp)),
-                            watts - sum(other[stamp] for other in minus)))
+        plus = [series(entity_id) for entity_id in add]
+        less = [series(entity_id) for entity_id in minus]
+        # Der erste Sensor ist die Hauptmessung (meist der Netzzaehler): ohne
+        # ihn zaehlt die Stunde nicht. Fehlt ein anderer - etwa ein Akku, den es
+        # damals noch nicht gab -, zaehlt er als 0.
+        samples = [
+            (dt_util.as_local(dt_util.utc_from_timestamp(stamp)),
+             sum(other.get(stamp, 0.0) for other in plus) - sum(other.get(stamp, 0.0) for other in less))
+            for stamp in plus[0]
+        ]
         away = [date.fromisoformat(day) for day in self._data["absent_days"]]
-        self.profile = load_profile.build(samples, away)
+        self.profile = load_profile.build(samples, away, self._holidays)
 
     # ---------- Auswertung bei jedem Abruf ----------
     @callback
@@ -222,7 +253,7 @@ class Auto:
         stale = last_run is None or now - last_run >= timedelta(hours=24)
         optimize = new_prices or (stale and end > now)
         # Das Profil auch ohne neuen Lauf frisch halten - die Karte rechnet damit
-        profile_due = bool(config.get(CONF_HOUSE_LOAD)) and (
+        profile_due = bool(as_list(config.get(CONF_HOUSE_LOAD))) and (
             self._profile_at is None or now - self._profile_at >= PROFILE_REFRESH)
         if optimize or profile_due:
             self._running = True
