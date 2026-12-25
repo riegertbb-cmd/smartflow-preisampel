@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.2.0.1";
+const PA_VERSION = "2.2.0.12";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 // Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
@@ -63,6 +63,46 @@ const PA_TEXT = {
     optimize_same: (end) => `Für die Preise bis ${end} sind die Werte schon optimal.`,
     optimize_flat: (end, money, d, m) => `Bis ${end} bringt keine Einstellung mehr als ${money}. Schieber auf gemäßigte Werte gestellt (Abschlag ${d} %, Aufschlag ${m} %, nah am BSFAI-Standard).`,
     optimize_apply: "Wirkt erst nach „In BSFAI übernehmen“.",
+    auto_title: "Automatische Pflege",
+    auto_hint: "Diese Schalter wirken sofort und sind nicht Teil der Simulation. An: Die Preisampel rechnet sofort neu und ändert den Wert in BSFAI selbst, sobald genug Tage beobachtet sind. Aus: Sie schlägt nur vor.",
+    auto_switch: "Auto",
+    auto_now: "jetzt", auto_suggested: "Vorschlag",
+    auto_base_load: "Grundlast", auto_away: "Abwesend (Urlaub)",
+    auto_confirm: (name) => `„${name}“ künftig automatisch pflegen? Die Preisampel ändert den Wert dann selbst in Battery SmartFlow AI.`,
+    auto_failed: "Der Schalter ließ sich nicht umstellen.",
+    auto_day: (name, d) => `gerechnet für ${name}${d.absent ? ", Abwesend-Profil" : d.holiday ? " (Feiertag, zählt wie Sonntag)" : ""}, Tagstunden ${d.from}–${d.to} Uhr`,
+    auto_adopt: "In Simulation übernehmen",
+    auto_adopt_title: "Setzt die Vorschläge für Talpreis-Abschlag, Peakpreis-Aufschlag und Gewinnmarge in die Schieber. BSFAI ändert sich erst mit „In BSFAI übernehmen“.",
+    auto_adopt_note: "Vorschlag in die Schieber gesetzt. Wirkt erst nach „In BSFAI übernehmen“.",
+    auto_adopt_load: "Die Grundlast hat keinen Schieber und bleibt, wie sie ist.",
+    auto_row: {
+      off: () => "nur Vorschlag",
+      paused: (date) => `pausiert bis ${date}, weil der Wert von Hand geändert wurde`,
+      collecting: (left, date) => `sammelt Daten, noch ${left === 1 ? "1 Tag" : `${left} Tage`}${date ? ` (ab etwa ${date})` : ""}`,
+      observing: (left, date) => `Vorschlag gilt für die aktuellen Preise; selbst übernommen wird ${date ? `ab etwa ${date}` : "später"} (noch ${left === 1 ? "1 Tag" : `${left} Tage`} Beobachtung)`,
+      observing_load: (left, date) => `Vorschlag aus dem bisherigen Verlauf; selbst übernommen wird ${date ? `ab etwa ${date}` : "später"} (noch ${left === 1 ? "1 Tag" : `${left} Tage`} Beobachtung)`,
+      active: () => "wird automatisch gepflegt",
+      same: () => "wird automatisch gepflegt, der Wert passt gerade",
+      no_gain: (money) => `eingeschaltet, heute aber kein Gewinn über ${money}`,
+      no_profile: () => "eingeschaltet, es gibt aber noch kein Verbrauchsprofil",
+      missing: () => "eingeschaltet, es fehlen aber Werte von BSFAI",
+      flat: () => "eingeschaltet, bei festem Preis gibt es nichts zu optimieren",
+      waiting: () => "eingeschaltet, wartet auf die erste Berechnung",
+      error: () => "eingeschaltet, die letzte Berechnung ist aber fehlgeschlagen",
+      changed: (date, from, to) => `zuletzt geändert ${date}: ${from} → ${to}`,
+    },
+    auto_away_state: { on: "Abwesend-Profil gilt", detected: "niemand zu Hause erkannt, Abwesend-Profil gilt", off: "anwesend" },
+    auto_status: {
+      waiting: "Wartet auf neue Preise.", missing: "Es fehlen noch Werte von BSFAI.", flat: "Fester Preis – nichts zu optimieren.",
+      error: "Die letzte Berechnung ist fehlgeschlagen.", suggesting: "Rechnet Vorschläge, ändert nichts.",
+      collecting: "Rechnet Vorschläge. Selbst übernommen wird erst nach der Beobachtungszeit.", active: "Pflegt die eingeschalteten Werte selbst.",
+    },
+    auto_note: (d, m, g, gain) => `Autooptimierung: Vorschlag Talpreis-Abschlag ${d} %, Peakpreis-Aufschlag ${m} %, Gewinnmarge ${g} % (≈ ${gain} mehr als jetzt).`,
+    auto_state: {
+      suggesting: () => "Nur Vorschlag – die Schalter „automatisch pflegen“ sind aus.",
+      collecting: (days, need) => `Übernimmt selbst, sobald ${need} Tage beobachtet sind (bisher ${days}).`,
+      active: () => "Wird automatisch gepflegt.",
+    },
     optimize_no_gain: (end, cost, max) => `Entladen lohnt sich bis ${end} kaum: Akku-Strom kostet ${cost}, der höchste Preis ist ${max}.`,
     optimize_tomorrow: "Die Preise für morgen sind noch nicht da – später noch einmal optimieren.",
     optimize_missing: (list) => `Zum Optimieren fehlt noch von BSFAI: ${list}.`,
@@ -115,6 +155,46 @@ const PA_TEXT = {
     optimize_same: (end) => `For the prices until ${end} the values are already optimal.`,
     optimize_flat: (end, money, d, m) => `Until ${end} no setting saves more than ${money}. Sliders set to moderate values (discount ${d} %, markup ${m} %, close to the BSFAI default).`,
     optimize_apply: "Takes effect only after “Apply to BSFAI”.",
+    auto_title: "Automatic upkeep",
+    auto_hint: "These switches take effect at once and are not part of the simulation. On: the traffic light recalculates at once and changes the value in BSFAI itself once enough days have been observed. Off: it only suggests.",
+    auto_switch: "Auto",
+    auto_now: "now", auto_suggested: "suggested",
+    auto_base_load: "Base load", auto_away: "Away (holiday)",
+    auto_confirm: (name) => `Keep “${name}” up to date automatically from now on? The traffic light will then change the value in Battery SmartFlow AI itself.`,
+    auto_failed: "The switch could not be changed.",
+    auto_day: (name, d) => `calculated for ${name}${d.absent ? ", away profile" : d.holiday ? " (public holiday, counts as Sunday)" : ""}, daylight hours ${d.from}–${d.to}`,
+    auto_adopt: "Copy to simulation",
+    auto_adopt_title: "Puts the suggestions for valley discount, peak markup and profit margin into the sliders. BSFAI changes only with “Apply to BSFAI”.",
+    auto_adopt_note: "Suggestion put into the sliders. Takes effect only after “Apply to BSFAI”.",
+    auto_adopt_load: "The base load has no slider and stays as it is.",
+    auto_row: {
+      off: () => "suggestion only",
+      paused: (date) => `paused until ${date} because the value was changed by hand`,
+      collecting: (left, date) => `collecting data, ${left === 1 ? "1 more day" : `${left} more days`}${date ? ` (from about ${date})` : ""}`,
+      observing: (left, date) => `suggestion fits the current prices; applied by itself ${date ? `from about ${date}` : "later"} (${left === 1 ? "1 more day" : `${left} more days`} of observation)`,
+      observing_load: (left, date) => `suggestion from the history so far; applied by itself ${date ? `from about ${date}` : "later"} (${left === 1 ? "1 more day" : `${left} more days`} of observation)`,
+      active: () => "kept up to date automatically",
+      same: () => "kept up to date automatically, the value fits right now",
+      no_gain: (money) => `switched on, but no gain above ${money} today`,
+      no_profile: () => "switched on, but there is no consumption profile yet",
+      missing: () => "switched on, but values from BSFAI are missing",
+      flat: () => "switched on, nothing to optimise at a fixed price",
+      waiting: () => "switched on, waiting for the first calculation",
+      error: () => "switched on, but the last calculation failed",
+      changed: (date, from, to) => `last changed ${date}: ${from} → ${to}`,
+    },
+    auto_away_state: { on: "away profile in use", detected: "nobody detected at home, away profile in use", off: "at home" },
+    auto_status: {
+      waiting: "Waiting for new prices.", missing: "Values from BSFAI are still missing.", flat: "Fixed price – nothing to optimise.",
+      error: "The last calculation failed.", suggesting: "Calculates suggestions, changes nothing.",
+      collecting: "Calculates suggestions. Applies them itself only after the observation period.", active: "Keeps the switched-on values up to date itself.",
+    },
+    auto_note: (d, m, g, gain) => `Auto-optimisation: suggests valley discount ${d} %, peak markup ${m} %, profit margin ${g} % (≈ ${gain} more than now).`,
+    auto_state: {
+      suggesting: () => "Suggestion only – the “maintain automatically” switches are off.",
+      collecting: (days, need) => `Applies by itself once ${need} days have been observed (${days} so far).`,
+      active: () => "Maintained automatically.",
+    },
     optimize_no_gain: (end, cost, max) => `Discharging hardly pays until ${end}: battery energy costs ${cost}, the highest price is ${max}.`,
     optimize_tomorrow: "Tomorrow's prices are not available yet – optimise again later.",
     optimize_missing: (list) => `Optimising still needs from BSFAI: ${list}.`,
@@ -241,6 +321,8 @@ function paLadder(p, s) {
   return { valley, peak, effective, cls };
 }
 
+const PA_AUTO_KEYS = ["auto_valley", "auto_peak", "auto_margin", "auto_base_load", "away", "autooptimierung"];
+
 class SmartflowPreisampelCard extends HTMLElement {
   static getStubConfig(hass) {
     const found = Object.keys(hass.states).find((id) => id.startsWith("sensor.") && hass.states[id].attributes
@@ -253,7 +335,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     const L = de ? {
       entity: "Preisampel-Sensor", title: "Titel", theme: "Farbwelt", height: "Höhe (px)",
       wattrio: "Akkus, Netzbezug und PV aus Wattrio Energiefluss",
-      show_history: "Verlauf anzeigen (was BSFAI getan hat)", show_simulator: "Simulator anzeigen", simulation_on: "Simulator beim Öffnen eingeschaltet",
+      show_history: "Verlauf anzeigen (was BSFAI getan hat)", show_simulator: "Simulator anzeigen", show_auto: "Schalter der Autooptimierung im Simulator anzeigen", simulation_on: "Simulator beim Öffnen eingeschaltet",
       battery_power: "Akku-Leistung (W, + = Entladen)", grid_power: "Netzleistung (W, + = Bezug)", pv_power: "PV-Leistung (W)",
       battery_name: "Name des BSFAI-Akkus (leer = Name des Ladestand-Sensors)",
       second_name: "Name", extra_soc: "Ladestand-Sensor", extra_soc_name: "Name der Linie",
@@ -261,7 +343,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     } : {
       entity: "Price traffic light sensor", title: "Title", theme: "Colour scheme", height: "Height (px)",
       wattrio: "Batteries, grid import and PV from Wattrio Energiefluss",
-      show_history: "Show history (what BSFAI did)", show_simulator: "Show simulator", simulation_on: "Simulator switched on when opened",
+      show_history: "Show history (what BSFAI did)", show_simulator: "Show simulator", show_auto: "Show the auto-optimisation switches in the simulator", simulation_on: "Simulator switched on when opened",
       battery_power: "Battery power (W, + = discharging)", grid_power: "Grid power (W, + = import)", pv_power: "PV power (W)",
       battery_name: "Name of the BSFAI battery (empty = name of the state of charge sensor)",
       second_name: "Name", extra_soc: "State of charge sensor", extra_soc_name: "Line name",
@@ -278,6 +360,7 @@ class SmartflowPreisampelCard extends HTMLElement {
         { name: "battery_name", selector: { text: {} } },
         { name: "show_history", selector: { boolean: {} } },
         { name: "show_simulator", selector: { boolean: {} } },
+        { name: "show_auto", selector: { boolean: {} } },
         { name: "simulation_on", selector: { boolean: {} } },
         { type: "expandable", name: "", title: L.extra, schema: [
           { name: "extra_soc", selector: { entity: { filter: { domain: "sensor", device_class: "battery" } } } },
@@ -301,7 +384,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (!config || !config.entity) throw new Error("entity required");
     // Aus 1.x: bsfai_style wählt die Farbwelt BSFAI; eigene Farben (colors) gibt es vorerst nicht mehr
     if (config && !config.theme && config.bsfai_style) config = { ...config, theme: "bsfai" };
-    this._cfg = { theme: "wattrio", height: 340, simulator_open: true, show_history: true, show_simulator: true, simulation_on: true, wattrio: false, refresh_minutes: 5, ...config };
+    this._cfg = { theme: "wattrio", height: 340, simulator_open: true, show_history: true, show_simulator: true, show_auto: true, simulation_on: true, wattrio: false, refresh_minutes: 5, ...config };
     this._T = PA_THEMES[this._cfg.theme] || PA_THEMES.wattrio;
     this._built = false;
     this._src = null; this._x = null; this._act = null; this._sim = null;
@@ -342,6 +425,8 @@ class SmartflowPreisampelCard extends HTMLElement {
     const ids = [this._cfg.entity];
     const ents = this._hass.states[this._cfg.entity]?.attributes?.entities || {};
     for (const k of ["valley_factor", "peak_factor", "profit_margin_pct", "very_cheap_price", "very_expensive_threshold"]) if (ents[k]) ids.push(ents[k]);
+    const auto = this._autoEntities();
+    if (auto) ids.push(...Object.values(auto), ...(ents.forecast_base_load ? [ents.forecast_base_load] : []));
     return ids;
   }
 
@@ -443,6 +528,17 @@ class SmartflowPreisampelCard extends HTMLElement {
         .row2 .val { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; color:${T.ax2}; }
         @container (max-width: 480px) { .row2 { grid-template-columns:1fr auto; margin:8px 0; } .row2 input[type=range] { grid-column:1 / -1; grid-row:2; } }
         .rows.disabled { opacity:.45; pointer-events:none; }
+        .auto { margin-top:12px; padding:8px 10px; border:1px dashed ${T.grid}; border-radius:8px; }
+        .auto-head { font-weight:500; }
+        .auto-hint, .auto-status { color:${T.ax2}; font-size:12px; margin:3px 0 4px; }
+        .arow { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:0 10px; align-items:center; padding:5px 0; border-top:1px solid ${T.grid}; }
+        .arow .aname { min-width:0; }
+        .arow .aval { color:${T.ax2}; font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right; }
+        .arow .asw { display:inline-flex; align-items:center; gap:6px; color:${T.ax2}; font-size:12px; }
+        .arow .astate { grid-column:1 / -1; color:${T.ax2}; font-size:12px; }
+        .arow.busy { opacity:.6; pointer-events:none; }
+        .auto-status.warn { color:${T.lbl}; }
+        @container (max-width: 480px) { .arow { grid-template-columns:minmax(0,1fr) auto; } .arow .aval { grid-column:1; grid-row:2; text-align:left; } .arow .asw { grid-row:1 / span 2; grid-column:2; } }
         .buttons { display:flex; gap:8px; justify-content:flex-end; margin-top:8px; flex-wrap:wrap; }
         .sim button { font:inherit; font-size:12px; padding:5px 12px; border-radius:7px; border:1px solid ${T.grid}; background:rgba(255,255,255,.04); color:${T.ax2}; cursor:pointer; }
         .sim button:hover:not(:disabled) { color:${T.lbl}; border-color:${T.ax}; }
@@ -468,6 +564,7 @@ class SmartflowPreisampelCard extends HTMLElement {
             <button class="reset" disabled>${t.reset}</button>
             <button class="apply primary" disabled>${t.apply}</button>
           </div>
+          <div class="auto" hidden></div>
         </div>
       </ha-card>`;
     this.shadowRoot.querySelector(".head b").textContent = this._cfg.title ?? t.title;
@@ -639,7 +736,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     const fill = typeof L.cost_charge_price === "number" ? L.cost_charge_price : null;
     const base = fill !== null ? fill : avg;
     const costOut = base === null ? null : base / (eff || 1);
-    return { ...v, n: L.n, t0, step, unit, nowIndex, currency: L.currency, avg: base, eff, costOut, fill: fill !== null && fill !== avg, mode: L.ai_mode || null };
+    return { ...v, n: L.n, t0, step, unit, nowIndex, currency: L.currency, avg: base, eff, costOut, fill: fill !== null && fill !== avg, mode: L.ai_mode || null, load: Array.isArray(L.load_w) ? L.load_w : null };
   }
 
   _update() {
@@ -671,6 +768,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     this._V = V;
     this._nowText(V);
     this._renderEstimate(V);
+    this._renderAuto();
     this._renderLegend(V);
     this._draw(V);
   }
@@ -1439,13 +1537,167 @@ class SmartflowPreisampelCard extends HTMLElement {
     return { avg: n ? sum / n : null, hours: n * V.step / 3600000 };
   }
 
+  // Was die Autooptimierung der Integration zuletzt vorgeschlagen hat
+  _autoNote(L) {
+    const a = this._state()?.attributes?.auto, s = a?.suggestion;
+    if (!a || !s || s.discount == null) return "";
+    const t = this._t();
+    // Mit dem Kasten "Automatische Pflege" steht der Stand dort, je Wert
+    const how = !this._autoEntities() && t.auto_state[a.state] ? t.auto_state[a.state](a.days, a.days_needed) : "";
+    return `<div class="note">${t.auto_note(s.discount, s.markup, s.margin, this._money(s.gain, L?.currency))} ${how}</div>`;
+  }
+
+  /* Schalter und Stand der Autooptimierung. Die Entitaeten stehen nicht in den
+     Attributen, sondern werden ueber das Geraet der Ampel gefunden - so reicht
+     die Kartendatei allein, und mit einer aelteren Integration ohne diese
+     Entitaeten bleibt die Karte, wie sie war. */
+  _autoEntities() {
+    if (this._cfg.show_auto === false) return null;
+    const reg = this._hass?.entities, me = reg?.[this._cfg.entity];
+    if (!me?.device_id) return null;
+    const found = {};
+    for (const e of Object.values(reg)) {
+      if (e.device_id === me.device_id && e.platform === me.platform && PA_AUTO_KEYS.includes(e.translation_key)) found[e.translation_key] = e.entity_id;
+    }
+    return PA_AUTO_KEYS.every((k) => found[k] && this._hass.states[found[k]]) ? found : null;
+  }
+
+  _autoRows() {
+    const t = this._t(), ents = this._state()?.attributes?.entities || {};
+    return [
+      { key: "discount", flag: "auto_valley", label: t.discount, entity: ents.valley_factor },
+      { key: "markup", flag: "auto_peak", label: t.markup, entity: ents.peak_factor },
+      { key: "margin", flag: "auto_margin", label: t.margin, entity: ents.profit_margin_pct },
+      { key: "base_load", flag: "auto_base_load", label: t.auto_base_load, entity: ents.forecast_base_load },
+      { key: "away", flag: "away", label: t.auto_away },
+    ];
+  }
+
+  _renderAuto() {
+    const box = this.shadowRoot.querySelector(".auto");
+    if (!box) return;
+    const ids = this._autoEntities();
+    box.hidden = !ids;
+    if (!ids) return;
+    const t = this._t();
+    if (!box.firstChild) {
+      box.innerHTML = `<div class="auto-head"></div><div class="auto-hint"></div><div class="auto-status"></div>`;
+      const bar = document.createElement("div");
+      bar.className = "buttons";
+      bar.innerHTML = `<button class="adopt" hidden></button>`;
+      bar.firstChild.textContent = t.auto_adopt;
+      bar.firstChild.title = t.auto_adopt_title;
+      bar.firstChild.addEventListener("click", () => this._adoptSuggestion());
+      box.querySelector(".auto-head").textContent = t.auto_title;
+      box.querySelector(".auto-hint").textContent = t.auto_hint;
+      for (const r of this._autoRows()) {
+        const row = document.createElement("div");
+        row.className = "arow";
+        row.dataset.key = r.key;
+        row.innerHTML = `<span class="aname"></span><span class="aval"></span><label class="asw"><span></span><ha-switch></ha-switch></label><span class="astate"></span>`;
+        row.querySelector(".aname").textContent = r.label;
+        row.querySelector(".asw span").textContent = r.key === "away" ? "" : t.auto_switch;
+        row.querySelector("ha-switch").addEventListener("change", (ev) => this._toggleAuto(r, row, ev.target));
+        box.appendChild(row);
+      }
+      box.appendChild(bar);
+    }
+    const A = this._hass.states[ids.autooptimierung], a = A.attributes || {}, s = a.suggestion || {};
+    const L = this._state()?.attributes?.ladder;
+    const status = box.querySelector(".auto-status");
+    status.textContent = this._autoError || t.auto_status[A.state] || "";
+    status.classList.toggle("warn", !!this._autoError);
+    const day = (iso) => new Date(iso).toLocaleDateString(this._loc(), { day: "2-digit", month: "2-digit", timeZone: this._tz() });
+    for (const r of this._autoRows()) {
+      const row = box.querySelector(`.arow[data-key="${r.key}"]`);
+      const on = this._hass.states[ids[r.flag]].state === "on";
+      if (!row.classList.contains("busy")) row.querySelector("ha-switch").checked = on;
+      if (r.key === "away") {
+        row.querySelector(".astate").textContent = on ? t.auto_away_state.on : a.absent ? t.auto_away_state.detected : t.auto_away_state.off;
+        continue;
+      }
+      const st = r.entity && this._hass.states[r.entity];
+      const unit = st?.attributes?.unit_of_measurement || "", digits = r.key === "base_load" ? 0 : 1;
+      const fmt = (v) => v == null || isNaN(Number(v)) ? "–" : `${this._num(Number(v), Number.isInteger(Number(v)) ? 0 : digits)} ${unit}`;
+      row.querySelector(".aval").textContent = `${t.auto_now} ${fmt(st ? parseFloat(st.state) : null)} · ${t.auto_suggested} ${fmt(s[r.key])}`;
+      const need = a.days_needed || 0, have = r.key === "base_load" ? a.profile_days : a.days;
+      const until = (a.paused_until || {})[r.key];
+      const last = [...(a.log || [])].reverse().find((e) => e.value === r.key);
+      // Die Integration nennt den Grund selbst (why); eine aeltere ohne das Attribut wird hier nachgebildet
+      const why = !on ? "off" : until ? "paused" : (have || 0) < need ? "collecting" : (a.why || {})[r.key] || "active";
+      const ready = (a.ready || {})[r.key];
+      // "sammelt Daten" nur, wo fuer die Rechnung noch etwas fehlt; sonst zaehlt die Wartezeit bloss Tage
+      const wait = s[r.key] == null ? "collecting" : r.key === "base_load" ? "observing_load" : "observing";
+      let text = why === "paused" ? t.auto_row.paused(day(until))
+        : why === "collecting" ? t.auto_row[wait](need - (have || 0), ready ? day(ready) : "")
+        : why === "no_gain" ? t.auto_row.no_gain(this._money(a.min_gain, L?.currency))
+        : (t.auto_row[why] || t.auto_row.active)();
+      if (last) text += ` · ${t.auto_row.changed(day(last.time), fmt(last.old), fmt(last.new))}`;
+      // Fuer welchen Tag die Grundlast gerechnet ist (Werktag, Wochenende, Feiertag, abwesend)
+      const bd = r.key === "base_load" && s.base_load != null ? s.base_day : null;
+      if (bd) text = `${t.auto_day(new Date(`${bd.date}T12:00:00`).toLocaleDateString(this._loc(), { weekday: "long" }), bd)} · ${text}`;
+      row.querySelector(".astate").textContent = text;
+    }
+    const adopt = box.querySelector(".adopt");
+    if (adopt) adopt.hidden = !this._adoptable().some(({ key, value }) => this._sim[key] !== value);
+  }
+
+  // Vorschlaege, die vom Wert in BSFAI abweichen und einen Schieber haben
+  _adoptable() {
+    const s = this._hass?.states[this._autoEntities()?.autooptimierung]?.attributes?.suggestion;
+    if (!s || !this._sim) return [];
+    return ["discount", "markup", "margin"].filter((key) => {
+      const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`), real = this._real(key);
+      return el && s[key] != null && real !== null && Math.abs(Number(s[key]) - real) > 1e-6;
+    }).map((key) => ({ key, value: Number(s[key]) }));
+  }
+
+  // Setzt die Vorschlaege in die Schieber - in BSFAI geht es von dort wie immer ueber "uebernehmen"
+  _adoptSuggestion() {
+    const todo = this._adoptable();
+    if (!todo.length) return;
+    const t = this._t();
+    for (const { key, value } of todo) {
+      const el = this.shadowRoot.querySelector(`input[data-key="${key}"]`);
+      el.value = value;
+      this._sim[key] = parseFloat(el.value);
+      this._showValue(key);
+    }
+    const s = this._hass.states[this._autoEntities().autooptimierung].attributes.suggestion;
+    const load = this._real("base_load") ?? parseFloat(this._hass.states[this._state()?.attributes?.entities?.forecast_base_load]?.state);
+    this._optNote = t.auto_adopt_note + (s.base_load != null && !isNaN(load) && Math.abs(s.base_load - load) > 1e-6 ? ` ${t.auto_adopt_load}` : "");
+    this._optAt = Date.now();
+    this._sim.on = true;
+    const sw = this.shadowRoot.querySelector(".sim-switch");
+    if (sw) sw.checked = true;
+    this.shadowRoot.querySelector(".rows").classList.remove("disabled");
+    this._markDirty();
+    this._update();
+  }
+
+  async _toggleAuto(r, row, sw) {
+    const ids = this._autoEntities();
+    if (!ids) return;
+    const t = this._t(), on = sw.checked;
+    if (on && r.key !== "away" && !confirm(t.auto_confirm(r.label))) { sw.checked = false; return; }
+    row.classList.add("busy");
+    this._autoError = null;
+    try {
+      await this._hass.callService("switch", on ? "turn_on" : "turn_off", { entity_id: ids[r.flag] });
+    } catch (err) {
+      this._autoError = t.auto_failed;
+    }
+    row.classList.remove("busy");
+    this._renderAuto();
+  }
+
   _renderEstimate(V) {
     const box = this.shadowRoot.querySelector(".estimate");
     if (!box) return;
     const L = this._state()?.attributes?.ladder;
     // Hinweis vom Optimieren-Knopf; leuchtet direkt nach dem Klick kurz auf,
     // damit man sieht, dass der Klick angekommen ist
-    const note = this._optNote ? `<div class="note${Date.now() - (this._optAt || 0) < 400 ? " flash" : ""}">${this._optNote}</div>` : "";
+    const note = (this._optNote ? `<div class="note${Date.now() - (this._optAt || 0) < 400 ? " flash" : ""}">${this._optNote}</div>` : "") + this._autoNote(L);
     // Ohne Ø Ladepreis bzw. aktuellen Preis gibt es keine Ersparnis - der Hinweis,
     // was zum Optimieren fehlt, muss trotzdem sichtbar bleiben
     if (!L || V.costOut === null || V.nowIndex < 0) { box.innerHTML = note; return; }
@@ -1476,10 +1728,11 @@ class SmartflowPreisampelCard extends HTMLElement {
     const usable = (B.soc_max - B.soc_min) / 100 * B.capacity_kwh;
     let energy = Math.max(0, Math.min(usable, (B.soc - B.soc_min) / 100 * B.capacity_kwh));
     let cost = V.costOut;
-    const outKwh = Math.min(B.base_load_w, B.max_discharge_w) / 1000 * 0.25, inKwh = B.max_charge_w / 1000 * 0.25;
+    // Erwarteter Hausverbrauch je Viertelstunde aus dem Profil der Integration, sonst BSFAIs Grundlast
+    const outKwh = (j) => Math.min(V.load && V.load[j] != null ? V.load[j] : B.base_load_w, B.max_discharge_w) / 1000 * 0.25, inKwh = B.max_charge_w / 1000 * 0.25;
     let save = 0;
     for (let j = Math.max(0, V.nowIndex); j < p.length; j++) {
-      if (p[j] >= effective[j] && energy > 1e-9) { const d = Math.min(energy, outKwh); energy -= d; save += d * (p[j] - cost); }
+      if (p[j] >= effective[j] && energy > 1e-9) { const d = Math.min(energy, outKwh(j)); energy -= d; save += d * (p[j] - cost); }
       else if (p[j] <= valley[j] && energy < usable - 1e-9 && laterMax[j] * (V.mode === "economic" ? PA_ECONOMIC_ROUNDTRIP : 1) >= p[j] * (1 + marginPct / 100)) {
         const grid = Math.min((usable - energy) / eff, inKwh), stored = grid * eff;
         cost = (cost * energy + p[j] * grid) / (energy + stored);

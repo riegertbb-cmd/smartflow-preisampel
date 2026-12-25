@@ -7,7 +7,8 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState, ConfigFlow, ConfigFlowResult
-from homeassistant.helpers import selector
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.util import dt as dt_util
 
 from .bsfai import currency_code
@@ -17,17 +18,29 @@ from .const import (
     CONF_ADDITIONAL_DISCHARGE,
     CONF_BATTERY_POWER,
     CONF_BSFAI_ENTRY,
+    CONF_CAR_CHARGE,
+    CONF_CAR_LOSS,
     CONF_CAPACITY,
     CONF_EXPENSIVE_THRESHOLD,
     CONF_GRID_IMPORT,
     CONF_GRID_POWER,
+    CONF_HOLIDAY_COUNTRY,
+    CONF_HOLIDAY_SUBDIV,
+    CONF_HOUSE_LOAD,
+    CONF_LOAD_EXCLUDE,
+    CONF_OUTDOOR_TEMP,
+    CONF_PRESENCE,
     CONF_PRICE_ENTITY,
     CONF_PV,
     CONF_SOC_ENTITY,
+    CONF_THERMAL,
+    CONF_WEATHER,
+    DEFAULT_CAR_LOSS,
     DOMAIN,
     SOURCE_KEYS,
     default_expensive_threshold,
 )
+from .detect import wallbox_power_sensors
 from .prices import forecast_points
 
 
@@ -39,6 +52,25 @@ def _number(minimum: float, maximum: float, unit: str) -> selector.NumberSelecto
     return selector.NumberSelector(selector.NumberSelectorConfig(
         min=minimum, max=maximum, step="any", mode=selector.NumberSelectorMode.BOX,
         unit_of_measurement=unit))
+
+
+def detected_wallboxes(hass: HomeAssistant) -> list[str]:
+    """Leistungssensoren erkannter Wallboxen - als Vorschlag fuer die Grossverbraucher."""
+    entries = []
+    for entry in er.async_get(hass).entities.values():
+        if entry.domain != "sensor" or entry.disabled:
+            continue
+        state = hass.states.get(entry.entity_id)
+        attributes = state.attributes if state else {}
+        entries.append({
+            "entity_id": entry.entity_id,
+            "name": entry.name or entry.original_name or attributes.get("friendly_name"),
+            "platform": entry.platform,
+            "device_id": entry.device_id,
+            "unit": attributes.get("unit_of_measurement") or entry.unit_of_measurement,
+            "state_class": attributes.get("state_class") or (entry.capabilities or {}).get("state_class"),
+        })
+    return wallbox_power_sensors(entries)
 
 
 class PreisampelConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -77,7 +109,8 @@ class PreisampelConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None and not errors:
             return self.async_create_entry(
                 title=self._title, data={CONF_BSFAI_ENTRY: self._bsfai_entry_id, **user_input})
-        return self._form("sources", user_input or {}, errors)
+        # Bei der Ersteinrichtung erkannte Wallboxen vorschlagen
+        return self._form("sources", user_input or {CONF_LOAD_EXCLUDE: detected_wallboxes(self.hass)}, errors)
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
@@ -102,8 +135,23 @@ class PreisampelConfigFlow(ConfigFlow, domain=DOMAIN):
             vol.Optional(CONF_ADDITIONAL_DISCHARGE): _sensor(),
             vol.Optional(CONF_CAPACITY): _number(0, 1000, "kWh"),
             vol.Optional(CONF_EXPENSIVE_THRESHOLD): _number(-1000, 10000, f"{currency}/kWh"),
+            vol.Optional(CONF_HOUSE_LOAD): _sensor(multiple=True),
+            vol.Optional(CONF_LOAD_EXCLUDE): _sensor(multiple=True),
+            vol.Optional(CONF_CAR_CHARGE): _sensor(multiple=True),
+            vol.Optional(CONF_CAR_LOSS): _number(0, 50, "%"),
+            vol.Optional(CONF_THERMAL): _sensor(multiple=True),
+            vol.Optional(CONF_OUTDOOR_TEMP): _sensor(),
+            vol.Optional(CONF_WEATHER): selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),
+            vol.Optional(CONF_PRESENCE): selector.EntitySelector(selector.EntitySelectorConfig(
+                domain=["person", "device_tracker", "group", "binary_sensor", "input_boolean"], multiple=True)),
+            vol.Optional(CONF_HOLIDAY_COUNTRY): selector.CountrySelector(),
+            vol.Optional(CONF_HOLIDAY_SUBDIV): selector.TextSelector(),
         })
-        suggested = {CONF_EXPENSIVE_THRESHOLD: default_expensive_threshold(currency), **values}
+        suggested = {CONF_EXPENSIVE_THRESHOLD: default_expensive_threshold(currency),
+                     CONF_HOLIDAY_COUNTRY: self.hass.config.country, CONF_CAR_LOSS: DEFAULT_CAR_LOSS, **values}
+        # Frueher ein einzelner Sensor
+        if isinstance(suggested.get(CONF_HOUSE_LOAD), str):
+            suggested[CONF_HOUSE_LOAD] = [suggested[CONF_HOUSE_LOAD]]
         return self.async_show_form(
             step_id=step, errors=errors,
             data_schema=self.add_suggested_values_to_schema(schema, suggested))

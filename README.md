@@ -271,6 +271,136 @@ mitläuft (z. B. „20 % · 3,8 ct/kWh“). BSFAI nutzt die Gewinnmarge an zwei 
   Peak-Schwelle). Bei günstig geladenem Akku verschiebt der Regler die Entladeschwelle deshalb nur wenig; wichtig
   wird er an Tagen, an denen die Strompreise nah an den Akku-Kosten liegen.
 
+## Autooptimierung, Verbrauchsprofil und Großverbraucher
+
+Die Preisampel rechnet „Optimieren“ auch selbst, sobald neue Preise für den nächsten Tag da sind, und zeigt den
+Vorschlag unter dem Knopf an. Am Gerät „Preisampel“ gibt es dafür Schalter – alle sind anfangs **aus**:
+
+| Schalter | An bedeutet |
+|---|---|
+| Tal-Abschlag / Peak-Aufschlag automatisch pflegen | Der Vorschlag wird in BSFAI übernommen |
+| Gewinnmarge automatisch pflegen | Die Marge folgt dem Verlustausgleich (1 ÷ Wirkungsgrad − 1), nie unter deinen eigenen Wert |
+| Grundlast automatisch pflegen | BSFAIs „Prognose-Grundlast“ folgt dem gemessenen Verbrauch |
+| Abwesend (Urlaub) | Es gilt der Verbrauch eines leeren Hauses |
+
+Aus heißt: nur Vorschlag. An heißt: Übernahme, aber erst nach **14 Tagen** Beobachtung. Dazu kommen Bremsen:
+ein **Mindestgewinn** (darunter bleiben Abschlag und Aufschlag, wie sie sind), ein **größter Schritt je Lauf**
+(Standard 5 Prozentpunkte), feste Grenzen (Abschlag 5–40 %, Aufschlag 10–80 %) und eine Pause von 7 Tagen, wenn du
+einen Regler von Hand änderst. Jede Änderung steht im Protokoll des Sensors „Autooptimierung“. Bei einem festen
+Strompreis passiert nichts.
+
+### Verbrauchsprofil
+
+Die Ersparnis-Schätzung rechnet ohne weitere Angaben mit BSFAIs fester Grundlast. Trägst du unter
+**Neu konfigurieren** den **Hausverbrauch** ein, lernt die Preisampel aus der Langzeitstatistik der letzten sechs
+Wochen den üblichen Verbrauch je Wochentag und Stunde (Median). Anfangs gilt ein grobes Profil für Werktag und
+Wochenende; je mehr Tage ein Wochentag hat, desto mehr zählt sein eigenes Profil – ab sechs Tagen ganz. Feiertage
+(Land und Bundesland wählbar) sowie Heiligabend und Silvester zählen wie Sonntage.
+
+- **Hausverbrauch:** entweder ein Sensor, der den Verbrauch des Hauses misst, oder mehrere, deren Summe ihn ergibt,
+  z. B. Netzleistung (Bezug +, Einspeisung −) **und** Akku-Ausgang. Der erste Sensor ist die Hauptmessung. Fehlt
+  einem weiteren für eine Stunde der Verlauf – etwa weil es den Akku damals noch nicht gab –, zählt er als 0.
+- **Großverbraucher:** alles, was im Hausverbrauch steckt, aber nicht zum üblichen Verbrauch gehört und nicht aus
+  dem Akku versorgt werden soll: Wallbox (auch mehrere), Poolpumpe, auch die Ladeleistung des Akkus selbst. Sie
+  werden abgezogen. **Wärmepumpe und Klimaanlage gehören nicht hierher**: Sie sind im Winter bzw. Sommer normaler
+  Verbrauch, den der Akku mitversorgt. Misst dein Hausverbrauchs-Sensor die Wallbox gar nicht mit, gehört sie **nicht** hinein.
+- Je Gerät **nur den Gesamtwert** wählen, nicht zusätzlich die Phasen oder eine Aufteilung je Fahrzeug – sonst
+  wird doppelt abgezogen.
+- Bei der Ersteinrichtung sind erkannte Wallboxen (go-e, Easee, Wallbox, openWB, evcc, KEBA, Zaptec u. a.)
+  vorausgewählt. Ist die Zuordnung nicht eindeutig, bleibt das Feld leer.
+- Die Sensoren brauchen eine Langzeitstatistik (Leistung in W oder kW, `state_class: measurement`). Ein neu
+  angelegter Sensor hat noch keinen Verlauf; das Profil entsteht dann erst mit der Zeit, bis dahin gilt die
+  Grundlast aus BSFAI.
+
+Beispiel: Netzzähler `sensor.netz_leistung` und Akku `sensor.akku_ac_ausgang` als Hausverbrauch,
+`sensor.wallbox_gesamtleistung` und `sensor.akku_ac_eingang` als Großverbraucher.
+
+### Wallbox ohne Zähler: Schätzung über das Auto
+
+Misst deine Wallbox keine Leistung, das Auto aber schon, kannst du hilfsweise die **Ladeleistung des Autos**
+eintragen (Feld „Notlösung ohne Wallbox-Zähler“, auch mehrere Autos), dazu den **Ladeverlust** in Prozent
+(vorbelegt 12 %, gilt für alle eingetragenen Autos).
+
+- **Wann du das brauchst:** nur, wenn es für die Wallbox keinen Leistungssensor gibt. Hat die Wallbox einen Zähler,
+  nimm immer diesen – er misst, was wirklich aus dem Netz kommt. **Nie beides eintragen**, sonst wird doppelt
+  abgezogen.
+- **Rechnung:** Aus dem Netz kommt mehr, als im Akku ankommt. Abgezogen wird **Ladeleistung ÷ (1 − Verlust)**.
+  Beispiel: Das Auto meldet 6,6 kW, der Verlust ist 12 % → 6,6 ÷ 0,88 = **7,5 kW** werden abgezogen. Den Verlust
+  kannst du selbst bestimmen: (von der Wallbox oder dem Zähler gemessene kWh − im Auto angekommene kWh) ÷ gemessene
+  kWh, über einige Ladungen gemittelt.
+- **Nur zu Hause:** Die Langzeitstatistik kennt den Standort des Autos nicht. Die Preisampel zieht die Ladung
+  deshalb nur in Stunden ab, in denen die Hausmessung mindestens 80 % dieser Leistung auch zeigt. Lädt das Auto an
+  einer fremden Säule, bleibt der Hausverbrauch unverändert.
+- **Warum es ungenauer ist:** Die Cloud des Autos meldet verspätet und in Stufen (oft im Abstand mehrerer Minuten);
+  der Verlust ist nicht fest, sondern steigt bei kleiner Ladeleistung und Kälte; lädt das Auto unterwegs, während zu
+  Hause zufällig ebenso viel verbraucht wird, wird fälschlich abgezogen. Weil das Profil mit dem Median über viele
+  Tage rechnet, fallen einzelne solche Stunden kaum ins Gewicht.
+
+### Wärmepumpe und Klimaanlage: Verbrauch nach Außentemperatur
+
+> **Noch nicht im Alltag erprobt.** Dieser Teil ist bisher nur mit künstlichen Daten geprüft, nicht an einer echten
+> Anlage. Ohne eingetragenes Gerät ändert er nichts.
+
+Eine Wärmepumpe braucht an einem kalten Tag ein Vielfaches von dem, was sie an einem milden braucht – ein Profil
+nach Wochentag und Uhrzeit trifft das nicht. Trägst du die **Leistung von Wärmepumpe und/oder Klimaanlage** ein
+(auch mehrere Geräte) und dazu einen Sensor für die **Außentemperatur**, rechnet die Preisampel so:
+
+1. Sie nimmt diese Geräte aus dem Verbrauchsprofil heraus.
+2. Aus dem Verlauf lernt sie je Temperaturstufe (2 °C breit) den üblichen Verbrauch der Geräte (Median). Eine feste
+   Heiz- oder Kühlgrenze braucht es nicht: Unter der Heizgrenze steigt der gelernte Verbrauch mit der Kälte, über
+   der Kühlgrenze mit der Hitze, dazwischen bleibt die Bereitschaftsleistung.
+3. Für die Schätzung kommt je Stunde der Verbrauch dazu, der zur **vorhergesagten Temperatur** passt. Die Vorhersage
+   liefert die gewählte Wetter-Entity; ohne sie gilt für alle Stunden die aktuelle Außentemperatur.
+
+- Die Geräte gehören **nicht** zusätzlich zu den Großverbrauchern – sie sind normaler Verbrauch, den der Akku
+  mitversorgt.
+- Das Modell entsteht erst ab 72 Stunden Verlauf in mindestens drei Temperaturstufen. Bis dahin bleibt alles beim
+  normalen Profil, in dem die Geräte einfach enthalten sind.
+- Für Temperaturen, die im Verlauf noch nie vorkamen, wird der Trend am Rand vorsichtig fortgesetzt (höchstens das
+  1,5-Fache des größten gelernten Werts). Nach dem ersten Kälteeinbruch der Saison ist die Schätzung deshalb
+  schlechter als später.
+- Tageszeit-Effekte der Geräte (Nachtabsenkung, Warmwasser zu festen Zeiten, Sperrzeiten) bildet das Modell nicht ab.
+- Die Geräte müssen im eingetragenen Hausverbrauch mitgemessen sein – sonst würde etwas abgezogen, das gar nicht
+  enthalten ist.
+- Temperaturen in Grad Celsius.
+
+### Abwesenheit
+
+Unter **Wer zu Hause sein kann** wählst du Personen, Tracker oder Schalter. Sind alle länger als 24 Stunden weg –
+oder ist der Schalter „Abwesend (Urlaub)“ an –, zählen diese Tage nicht ins normale Profil, und die Schätzung
+rechnet mit dem Verbrauch eines leeren Hauses (anfangs aus den Nachtstunden geschätzt).
+
+### Schalter in der Karte
+
+Im Simulator der Karte steht unter den Knöpfen der Kasten „Automatische Pflege“. Er zeigt für Talpreis-Abschlag,
+Peakpreis-Aufschlag, Gewinnmarge und Grundlast den jetzigen Wert, den Vorschlag und je einen Schalter „Auto“, dazu
+den Schalter „Abwesend (Urlaub)“. Darunter steht je Wert, was gerade gilt: nur Vorschlag, ab wann die Preisampel
+selbst übernimmt, pausiert nach einer Änderung von Hand, oder wann zuletzt geändert wurde.
+
+Der Vorschlag für Abschlag, Aufschlag und Marge gilt immer für die aktuellen Preise und ist sofort brauchbar. Die 14 Tage
+Beobachtung sind nur eine Wartezeit, bevor die Preisampel selbst etwas ändert; in die Rechnung gehen sie nicht ein.
+„Sammelt Daten“ steht nur bei der Grundlast, solange es noch kein Verbrauchsprofil gibt.
+
+Weicht ein Vorschlag vom Wert in BSFAI ab, erscheint der Knopf „In Simulation übernehmen“. Er setzt die Vorschläge für
+Abschlag, Aufschlag und Marge in die Schieber und ändert sonst nichts. In BSFAI kommen sie wie jede Simulation erst mit
+„In BSFAI übernehmen“. Wer so genau den Vorschlag übernimmt, löst keine Pause aus, und bei der Marge entsteht keine neue
+Untergrenze. Die Grundlast hat keinen Schieber: Sie stellst du über den Schalter „Auto“ oder am Regler in BSFAI.
+
+Die Grundlast richtet sich nach dem Tag: Vorgeschlagen wird der Median des Profils für den jeweiligen Wochentag,
+Feiertage zählen wie Sonntage. Gerechnet wird über die Stunden mit Tageslicht, weil BSFAI die Grundlast nur von der
+PV-Vorhersage abzieht. Die Zeile „Grundlast“ nennt den Tag, für den gerechnet ist, etwa „gerechnet für Freitag (Feiertag,
+zählt wie Sonntag), Tagstunden 8–17 Uhr“. Mit Schalter „Auto“ stellt die Preisampel den Wert einmal je Tag um, gegen
+3 Uhr nachts und nicht während einer teuren Phase, weil BSFAI nach jeder Änderung neu lädt. Der Wechsel zwischen
+Werktag, Wochenende und Feiertag gilt sofort in voller Höhe. Gebremst wird nur, wie schnell sich der Wert eines
+Tagesprofils ändern darf: höchstens 10 % gegenüber dem letzten Mal an einem solchen Tag.
+
+Wichtig: Die Schieber darüber gehören zur Simulation und wirken erst mit „In BSFAI übernehmen“. Die Schalter im Kasten
+wirken sofort: Beim Einschalten rechnet die Preisampel gleich neu und übernimmt diesen einen Wert, wenn 14 Tage
+beobachtet sind und die übrigen Bremsen es zulassen (je Wert höchstens ein Schritt je Preisstand). Sonst nennt die
+Zeile den Grund. Es sind dieselben Schalter wie auf der Geräteseite der Preisampel. Mindestgewinn und größter Schritt je
+Lauf stellst du weiterhin dort ein. Wer den Kasten nicht möchte, schaltet ihn in den Karteneinstellungen aus
+(„Schalter der Autooptimierung im Simulator anzeigen“, in YAML `show_auto: false`).
+
 ## Bitte beachten
 
 - **Abhängigkeit von BSFAI:** Die Preisampel liest die Entities von BSFAI und baut deren Formeln nach. Ein BSFAI-Update

@@ -1,7 +1,7 @@
 {
   "domain": "smartflow_preisampel",
   "name": "SmartFlow Preisampel",
-  "after_dependencies": ["battery_smartflow_ai"],
+  "after_dependencies": ["battery_smartflow_ai", "recorder"],
   "codeowners": ["@spikesch"],
   "config_flow": true,
   "dependencies": ["http", "frontend"],
@@ -9,6 +9,6 @@
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/spikesch/smartflow-preisampel/issues",
-  "requirements": [],
-  "version": "2.2.0.1"
+  "requirements": ["holidays"],
+  "version": "2.2.0.12"
 }

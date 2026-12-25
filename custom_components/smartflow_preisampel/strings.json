@@ -21,11 +21,30 @@
           "additional_battery_charge": "Second battery: charging power",
           "additional_battery_discharge": "Second battery: discharging power",
           "capacity_kwh": "Usable battery size",
-          "expensive_threshold": "\"Expensive\" threshold"
+          "expensive_threshold": "\"Expensive\" threshold",
+          "house_load": "House consumption (W): sensors that are added up",
+          "house_load_exclude": "Large consumers that are not part of the usual consumption (W)",
+          "presence": "Who can be at home (persons, trackers, switches)",
+          "holiday_country": "Public holidays: country",
+          "holiday_subdivision": "Public holidays: state/region (code, e.g. BW)",
+          "car_charge_power": "Fallback without a wallbox meter: charging power of the cars (W)",
+          "car_charge_loss_pct": "Charging loss between wallbox and car battery",
+          "thermal_power": "Heat pump/air conditioning: power (W)",
+          "outdoor_temperature": "Outdoor temperature (°C)",
+          "weather": "Weather for the temperature forecast"
         },
         "data_description": {
           "capacity_kwh": "Needed for savings in money and for Optimise. May stay empty if it was taken over from an earlier version or Battery SmartFlow AI connects to the device directly.",
-          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it."
+          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it.",
+          "house_load": "Either one sensor for the house consumption or several whose sum gives it, e.g. signed grid power and battery output. The first is the main measurement; if another is missing for an hour it counts as 0. The history of the last weeks yields the usual consumption per weekday and time of day. Leave empty to keep the base load of Battery SmartFlow AI.",
+          "house_load_exclude": "Occasional large consumers such as a wallbox (or several) or a pool pump: they are part of the house consumption but should not distort the profile, so they are subtracted. Pick only the total per device, not the phases as well. Detected wallboxes are preselected during first setup.",
+          "presence": "If everyone is away for more than 24 hours, the house counts as absent: those days stay out of the normal profile, and the estimate uses the consumption of an empty house.",
+          "holiday_country": "Public holidays count like Sundays in the load profile, as do Christmas Eve and New Year's Eve.",
+          "car_charge_power": "Only if the wallbox itself does not measure power: the charging power reported by the car. Never enter it in addition to the wallbox. Charging power ÷ (1 − loss) is subtracted, and only in hours in which the house measurement shows that power – otherwise the car was charging elsewhere.",
+          "car_charge_loss_pct": "More is drawn from the grid than reaches the battery. 10–15 % is common, more at low charging power.",
+          "thermal_power": "Optional, several devices are possible. Their consumption depends on the outdoor temperature: the Preisampel learns it from the history per temperature step and converts it to the coming hours using the forecast. Also needs the outdoor temperature. Without it nothing changes. So far only tested with artificial data.",
+          "outdoor_temperature": "Sensor with long-term statistics, in degrees Celsius.",
+          "weather": "Provides the hourly forecast. Without it the current outdoor temperature applies to all hours."
         }
       },
       "reconfigure": {
@@ -41,11 +60,30 @@
           "additional_battery_charge": "Second battery: charging power",
           "additional_battery_discharge": "Second battery: discharging power",
           "capacity_kwh": "Usable battery size",
-          "expensive_threshold": "\"Expensive\" threshold"
+          "expensive_threshold": "\"Expensive\" threshold",
+          "house_load": "House consumption (W): sensors that are added up",
+          "house_load_exclude": "Large consumers that are not part of the usual consumption (W)",
+          "presence": "Who can be at home (persons, trackers, switches)",
+          "holiday_country": "Public holidays: country",
+          "holiday_subdivision": "Public holidays: state/region (code, e.g. BW)",
+          "car_charge_power": "Fallback without a wallbox meter: charging power of the cars (W)",
+          "car_charge_loss_pct": "Charging loss between wallbox and car battery",
+          "thermal_power": "Heat pump/air conditioning: power (W)",
+          "outdoor_temperature": "Outdoor temperature (°C)",
+          "weather": "Weather for the temperature forecast"
         },
         "data_description": {
           "capacity_kwh": "Needed for savings in money and for Optimise. May stay empty if it was taken over from an earlier version or Battery SmartFlow AI connects to the device directly.",
-          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it."
+          "expensive_threshold": "Same value as in Battery SmartFlow AI, which has no entity for it.",
+          "house_load": "Either one sensor for the house consumption or several whose sum gives it, e.g. signed grid power and battery output. The first is the main measurement; if another is missing for an hour it counts as 0. The history of the last weeks yields the usual consumption per weekday and time of day. Leave empty to keep the base load of Battery SmartFlow AI.",
+          "house_load_exclude": "Occasional large consumers such as a wallbox (or several) or a pool pump: they are part of the house consumption but should not distort the profile, so they are subtracted. Pick only the total per device, not the phases as well. Detected wallboxes are preselected during first setup.",
+          "presence": "If everyone is away for more than 24 hours, the house counts as absent: those days stay out of the normal profile, and the estimate uses the consumption of an empty house.",
+          "holiday_country": "Public holidays count like Sundays in the load profile, as do Christmas Eve and New Year's Eve.",
+          "car_charge_power": "Only if the wallbox itself does not measure power: the charging power reported by the car. Never enter it in addition to the wallbox. Charging power ÷ (1 − loss) is subtracted, and only in hours in which the house measurement shows that power – otherwise the car was charging elsewhere.",
+          "car_charge_loss_pct": "More is drawn from the grid than reaches the battery. 10–15 % is common, more at low charging power.",
+          "thermal_power": "Optional, several devices are possible. Their consumption depends on the outdoor temperature: the Preisampel learns it from the history per temperature step and converts it to the coming hours using the forecast. Also needs the outdoor temperature. Without it nothing changes. So far only tested with artificial data.",
+          "outdoor_temperature": "Sensor with long-term statistics, in degrees Celsius.",
+          "weather": "Provides the hourly forecast. Without it the current outdoor temperature applies to all hours."
         }
       }
     },
@@ -71,6 +109,43 @@
           "p": "Peak",
           "x": "Very expensive"
         }
+      },
+      "autooptimierung": {
+        "name": "Auto-optimisation",
+        "state": {
+          "waiting": "Waiting for prices",
+          "missing": "Values missing",
+          "flat": "Fixed price",
+          "error": "Error",
+          "suggesting": "Suggesting only",
+          "collecting": "Collecting data",
+          "active": "Maintaining automatically"
+        }
+      }
+    },
+    "switch": {
+      "auto_valley": {
+        "name": "Maintain valley discount automatically"
+      },
+      "auto_peak": {
+        "name": "Maintain peak markup automatically"
+      },
+      "auto_margin": {
+        "name": "Maintain profit margin automatically"
+      },
+      "auto_base_load": {
+        "name": "Maintain base load automatically"
+      },
+      "away": {
+        "name": "Away (holiday)"
+      }
+    },
+    "number": {
+      "min_gain": {
+        "name": "Auto-optimisation: minimum gain"
+      },
+      "max_step": {
+        "name": "Auto-optimisation: largest step per run"
       }
     }
   },

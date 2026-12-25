@@ -19,11 +19,51 @@ CONF_PACK_CAPACITY = "pack_capacity_kwh"
 # Ebenso: in BSFAI von Hand eingetragene Groesse, falls die Sensoren keine liefern
 CONF_CAPACITY_FALLBACK = "capacity_fallback_kwh"
 
+# Fuer das Verbrauchsprofil: Sensoren in W, deren Summe der Hausverbrauch ist
+# (z. B. Netz + Akku-Ausgang), davon abzuziehende (Wallbox, Akkuladung), und wer zu Hause sein kann (Personen, Tracker, Schalter)
+CONF_HOUSE_LOAD = "house_load"
+CONF_LOAD_EXCLUDE = "house_load_exclude"
+CONF_PRESENCE = "presence"
+# Notloesung fuer Wallboxen ohne Zaehler: Ladeleistung der Autos (W) und
+# Ladeverlust in % - abgezogen wird Ladeleistung / (1 - Verlust)
+CONF_CAR_CHARGE = "car_charge_power"
+CONF_CAR_LOSS = "car_charge_loss_pct"
+DEFAULT_CAR_LOSS = 12.0
+# Temperaturabhaengiger Verbrauch: Leistung von Waermepumpe/Klimaanlage (W),
+# Aussentemperatur mit Verlauf, und eine Wetter-Entity fuer die Vorhersage
+CONF_THERMAL = "thermal_power"
+CONF_OUTDOOR_TEMP = "outdoor_temperature"
+CONF_WEATHER = "weather"
+# Feiertage zaehlen im Profil wie Sonntage: Land und Bundesland/Region
+CONF_HOLIDAY_COUNTRY = "holiday_country"
+CONF_HOLIDAY_SUBDIV = "holiday_subdivision"
+# Tage, die wie Feiertage zaehlen, ohne gesetzlich welche zu sein (Monat, Tag)
+EXTRA_HOLIDAYS = ((12, 24), (12, 31))
+
 # Felder des Einrichtungsformulars
 SOURCE_KEYS = (
     CONF_PRICE_ENTITY, CONF_SOC_ENTITY, CONF_BATTERY_POWER, CONF_GRID_POWER, CONF_GRID_IMPORT,
     CONF_PV, CONF_ADDITIONAL_CHARGE, CONF_ADDITIONAL_DISCHARGE, CONF_CAPACITY, CONF_EXPENSIVE_THRESHOLD,
+    CONF_HOUSE_LOAD, CONF_LOAD_EXCLUDE, CONF_PRESENCE, CONF_HOLIDAY_COUNTRY, CONF_HOLIDAY_SUBDIV,
+    CONF_CAR_CHARGE, CONF_CAR_LOSS, CONF_THERMAL, CONF_OUTDOOR_TEMP, CONF_WEATHER,
 )
+
+# Schalter der Autooptimierung (alle anfangs aus) und "Abwesend"
+AUTO_KEYS = ("auto_valley", "auto_peak", "auto_margin", "auto_base_load", "away")
+# Die Automatik bleibt in diesen Grenzen, auch wenn der Regler mehr zulaesst (%)
+AUTO_LIMITS = {"discount": (5.0, 40.0), "markup": (10.0, 80.0)}
+# Abschlag/Aufschlag nur aendern, wenn es bis zum Ende der Vorschau mindestens
+# so viel mehr bringt (in der Waehrung von Home Assistant; einstellbar)
+DEFAULT_MIN_GAIN = 0.10
+# Abschlag/Aufschlag je Lauf hoechstens um so viele Prozentpunkte aendern
+# (einstellbar; 0 = ohne Begrenzung). Der Vorschlag zeigt weiter das volle Optimum.
+DEFAULT_MAX_STEP = 5.0
+# So viele Tage mit Vorschlaegen bzw. Verbrauchswerten, bevor etwas uebernommen wird
+MIN_DAYS = 14
+# Nach einer Aenderung von Hand laesst die Automatik den Wert so lange in Ruhe
+PAUSE_DAYS = 7
+# Verlauf, aus dem das Verbrauchsprofil entsteht
+PROFILE_DAYS = 42
 
 CARD_FILENAME = "smartflow-preisampel-card.js"
 STATIC_URL = f"/{DOMAIN}"

@@ -33,3 +33,7 @@ jobs:
           node-version: 22
       - run: node --check custom_components/smartflow_preisampel/www/smartflow-preisampel-card.js
       - run: node tests/test_optimize.js
+      - run: node tests/test_parity.js
+      - run: python3 tests/test_profile.py
+      - run: python3 tests/test_detect.py
+      - run: python3 tests/test_thermal.py
