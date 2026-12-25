@@ -298,8 +298,8 @@ selectable) as well as Christmas Eve and New Year's Eve count like Sundays.
   another one has no history for an hour – for instance because the battery did not exist yet – it counts as 0.
 - **Large consumers:** everything that is part of the house consumption but not of the usual consumption and should
   not be supplied from the battery: wallbox (or several), pool pump, also the charging power of the battery itself.
-  They are subtracted. A **heat pump does not belong here**: in winter it is normal consumption that the battery
-  supplies as well. If your house consumption sensor does not include the wallbox at all, it does **not**
+  They are subtracted. **Heat pump and air conditioning do not belong here**: in winter or summer they are normal
+  consumption that the battery supplies as well. If your house consumption sensor does not include the wallbox at all, it does **not**
   belong here.
 - Pick **only the total** per device, not the phases or a split per vehicle as well – otherwise it is subtracted
   twice.

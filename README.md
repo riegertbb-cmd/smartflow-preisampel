@@ -302,8 +302,8 @@ Wochenende; je mehr Tage ein Wochentag hat, desto mehr zählt sein eigenes Profi
   einem weiteren für eine Stunde der Verlauf – etwa weil es den Akku damals noch nicht gab –, zählt er als 0.
 - **Großverbraucher:** alles, was im Hausverbrauch steckt, aber nicht zum üblichen Verbrauch gehört und nicht aus
   dem Akku versorgt werden soll: Wallbox (auch mehrere), Poolpumpe, auch die Ladeleistung des Akkus selbst. Sie
-  werden abgezogen. Eine **Wärmepumpe gehört nicht hierher**: Sie ist im Winter normaler Verbrauch, den der Akku
-  mitversorgt. Misst dein Hausverbrauchs-Sensor die Wallbox gar nicht mit, gehört sie **nicht** hinein.
+  werden abgezogen. **Wärmepumpe und Klimaanlage gehören nicht hierher**: Sie sind im Winter bzw. Sommer normaler
+  Verbrauch, den der Akku mitversorgt. Misst dein Hausverbrauchs-Sensor die Wallbox gar nicht mit, gehört sie **nicht** hinein.
 - Je Gerät **nur den Gesamtwert** wählen, nicht zusätzlich die Phasen oder eine Aufteilung je Fahrzeug – sonst
   wird doppelt abgezogen.
 - Bei der Ersteinrichtung sind erkannte Wallboxen (go-e, Easee, Wallbox, openWB, evcc, KEBA, Zaptec u. a.)
