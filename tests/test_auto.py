@@ -324,14 +324,16 @@ async def test_heat_pump_follows_forecast():
     async def call(domain, service, payload, blocking=False, return_response=False):
         assert (domain, service) == ("weather", "get_forecasts")
         return {"weather.home": {"forecast": [
-            {"datetime": (NOW + timedelta(hours=offset)).isoformat(), "temperature": -3.0 if offset else 9.0}
-            for offset in range(3)]}}
+            {"datetime": (NOW + timedelta(hours=offset)).isoformat(), "temperature": -3.0 if offset > 1 else 9.0}
+            for offset in range(1, 4)]}}  # wie echte Wetterdienste: beginnt mit der naechsten Stunde
     hass.services.async_call = call
     await a._refresh_profile(config, NOW)
     assert a.thermal is not None
     loads = a.loads(SLOTS, NOW)
     assert abs(loads[0] - (400 + 600)) < 80          # 9 Grad -> 600 W
-    assert abs(loads[4] - (400 + 1800)) < 150        # -3 Grad -> 1800 W
+    assert abs(loads[4] - (400 + 600)) < 80
+    late = a.loads([(NOW + timedelta(hours=2), 0.0), (NOW + timedelta(hours=30), 0.0)], NOW)
+    assert abs(late[0] - (400 + 1800)) < 150 and late[1] == late[0]   # -3 Grad -> 1800 W, danach letzter Wert
     assert a.profile.load(NOW) is not None and abs(a.profile.load(NOW) - 400) < 1
 
 

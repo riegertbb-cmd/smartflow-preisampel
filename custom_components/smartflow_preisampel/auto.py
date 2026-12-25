@@ -207,14 +207,14 @@ class Auto:
         return [None if value is None else round(value, 1) for value in values]
 
     def _temperature(self, when: datetime) -> float | None:
-        """Vorhergesagte Aussentemperatur der Stunde; jenseits der Vorhersage
-        ihr letzter Wert, ohne Vorhersage die aktuelle Messung."""
+        """Vorhergesagte Aussentemperatur der Stunde, ohne Vorhersage die aktuelle Messung."""
         hour = dt_util.as_utc(when).replace(minute=0, second=0, microsecond=0)
         if hour in self._forecast:
             return self._forecast[hour]
-        earlier = [stamp for stamp in self._forecast if stamp <= hour]
-        if earlier:
-            return self._forecast[max(earlier)]
+        if self._forecast:
+            # Jenseits der Vorhersage ihr letzter Wert, davor (laufende Stunde) ihr erster
+            earlier = [stamp for stamp in self._forecast if stamp <= hour]
+            return self._forecast[max(earlier) if earlier else min(self._forecast)]
         state = self.hass.states.get(self._outdoor) if self._outdoor else None
         try:
             return float(state.state) if state else None
