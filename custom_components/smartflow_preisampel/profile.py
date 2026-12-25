@@ -23,6 +23,10 @@ NIGHT_HOURS = (1, 2, 3, 4)
 # Ab so vielen Messtagen gilt allein das Profil des Wochentags
 FULL_WEEKDAY_DAYS = 6
 SUNDAY = 6
+# Auto-Ladeleistung darunter ist Rauschen
+CAR_MIN_WATTS = 50.0
+# Das Laden gilt als "zu Hause", wenn die Hausmessung mindestens diesen Anteil davon zeigt
+CAR_VISIBLE_SHARE = 0.8
 
 
 def day_index(day: date, holiday: bool = False) -> int:
@@ -120,6 +124,19 @@ def build(samples: Iterable[tuple[datetime, float]], absent_days: Iterable[date]
         days=len(days), absent_days=len(gone),
         weekday=[[med(hour, 2) for hour in row] for row in weekday],
         weekday_days=[[len(hour) for hour in row] for row in weekday])
+
+
+def house_watts(total: float, car_watts: float = 0.0, car_loss_pct: float = 0.0) -> float:
+    """Hausverbrauch einer Stunde ohne das Laden eines Autos, das nur seine
+    eigene Ladeleistung meldet (Wallbox ohne Zaehler).
+
+    Aus dem Netz kommt mehr, als im Auto ankommt: Ladeleistung / (1 - Verlust).
+    Abgezogen wird nur, wenn diese Leistung in der Hausmessung auch zu sehen ist
+    - sonst hat das Auto woanders geladen."""
+    if car_watts <= CAR_MIN_WATTS:
+        return total
+    drawn = car_watts / (1 - min(max(car_loss_pct, 0.0), 90.0) / 100)
+    return total - drawn if total >= drawn * CAR_VISIBLE_SHARE else total
 
 
 def step_towards(current: float, target: float, max_share: float = 0.10, min_step: float = 10.0,

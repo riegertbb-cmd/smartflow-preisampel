@@ -310,6 +310,25 @@ selectable) as well as Christmas Eve and New Year's Eve count like Sundays.
 Example: grid meter `sensor.grid_power` and battery `sensor.battery_ac_output` as house consumption,
 `sensor.wallbox_total_power` and `sensor.battery_ac_input` as large consumers.
 
+### Wallbox without a meter: estimate via the car
+
+If your wallbox does not measure power but the car does, you can enter the **charging power of the car** as a
+fallback (field “Fallback without a wallbox meter”) together with the **charging loss** in percent (default 12 %).
+
+- **When you need it:** only if there is no power sensor for the wallbox. If the wallbox has a meter, always use
+  that – it measures what is really drawn from the grid. **Never enter both**, otherwise it is subtracted twice.
+- **Calculation:** more is drawn from the grid than reaches the battery. **Charging power ÷ (1 − loss)** is
+  subtracted. Example: the car reports 6.6 kW, the loss is 12 % → 6.6 ÷ 0.88 = **7.5 kW** are subtracted. You can
+  determine the loss yourself: (kWh measured by wallbox or meter − kWh that reached the car) ÷ measured kWh,
+  averaged over a few charging sessions.
+- **At home only:** long-term statistics do not know where the car is. The Preisampel therefore subtracts the
+  charging only in hours in which the house measurement shows at least 80 % of that power. If the car charges at a
+  public charger, the house consumption stays unchanged.
+- **Why it is less accurate:** the car's cloud reports late and in steps (often several minutes apart); the loss is
+  not fixed but rises at low charging power and in the cold; if the car charges elsewhere while the house happens
+  to consume just as much, it is subtracted wrongly. Because the profile uses the median over many days, single
+  hours like that hardly matter.
+
 ### Absence
 
 Under **Who can be at home** you choose persons, trackers or switches. If everyone is away for more than 24 hours –

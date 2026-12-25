@@ -24,6 +24,11 @@ CONF_CAPACITY_FALLBACK = "capacity_fallback_kwh"
 CONF_HOUSE_LOAD = "house_load"
 CONF_LOAD_EXCLUDE = "house_load_exclude"
 CONF_PRESENCE = "presence"
+# Notloesung fuer Wallboxen ohne Zaehler: Ladeleistung der Autos (W) und
+# Ladeverlust in % - abgezogen wird Ladeleistung / (1 - Verlust)
+CONF_CAR_CHARGE = "car_charge_power"
+CONF_CAR_LOSS = "car_charge_loss_pct"
+DEFAULT_CAR_LOSS = 12.0
 # Feiertage zaehlen im Profil wie Sonntage: Land und Bundesland/Region
 CONF_HOLIDAY_COUNTRY = "holiday_country"
 CONF_HOLIDAY_SUBDIV = "holiday_subdivision"
@@ -35,6 +40,7 @@ SOURCE_KEYS = (
     CONF_PRICE_ENTITY, CONF_SOC_ENTITY, CONF_BATTERY_POWER, CONF_GRID_POWER, CONF_GRID_IMPORT,
     CONF_PV, CONF_ADDITIONAL_CHARGE, CONF_ADDITIONAL_DISCHARGE, CONF_CAPACITY, CONF_EXPENSIVE_THRESHOLD,
     CONF_HOUSE_LOAD, CONF_LOAD_EXCLUDE, CONF_PRESENCE, CONF_HOLIDAY_COUNTRY, CONF_HOLIDAY_SUBDIV,
+    CONF_CAR_CHARGE, CONF_CAR_LOSS,
 )
 
 # Schalter der Autooptimierung (alle anfangs aus) und "Abwesend"

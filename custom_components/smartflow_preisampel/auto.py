@@ -24,11 +24,14 @@ from . import optimizer, profile as load_profile
 from .const import (
     AUTO_KEYS,
     AUTO_LIMITS,
+    CONF_CAR_CHARGE,
+    CONF_CAR_LOSS,
     CONF_HOLIDAY_COUNTRY,
     CONF_HOLIDAY_SUBDIV,
     CONF_HOUSE_LOAD,
     CONF_LOAD_EXCLUDE,
     CONF_PRESENCE,
+    DEFAULT_CAR_LOSS,
     DEFAULT_MAX_STEP,
     DEFAULT_MIN_GAIN,
     DOMAIN,
@@ -198,6 +201,8 @@ class Auto:
             return
         self._profile_at = now
         minus = as_list(config.get(CONF_LOAD_EXCLUDE))
+        cars = as_list(config.get(CONF_CAR_CHARGE))
+        loss = float(config.get(CONF_CAR_LOSS) or DEFAULT_CAR_LOSS)
         years = [now.year - 1, now.year, now.year + 1]
         try:
             self._holidays = await self.hass.async_add_executor_job(
@@ -211,7 +216,7 @@ class Auto:
 
             start = dt_util.as_utc(dt_util.start_of_local_day(now) - timedelta(days=PROFILE_DAYS))
             rows = await get_instance(self.hass).async_add_executor_job(
-                statistics_during_period, self.hass, start, None, {*add, *minus}, "hour", None, {"mean"})
+                statistics_during_period, self.hass, start, None, {*add, *minus, *cars}, "hour", None, {"mean"})
         except Exception as err:  # noqa: BLE001
             self.coordinator.note(logging.WARNING, f"Verbrauchsprofil: Statistik nicht lesbar ({type(err).__name__}: {err})")
             return
@@ -227,9 +232,12 @@ class Auto:
         # Der erste Sensor ist die Hauptmessung (meist der Netzzaehler): ohne
         # ihn zaehlt die Stunde nicht. Fehlt ein anderer - etwa ein Akku, den es
         # damals noch nicht gab -, zaehlt er als 0.
+        charging = [series(entity_id) for entity_id in cars]
         samples = [
             (dt_util.as_local(dt_util.utc_from_timestamp(stamp)),
-             sum(other.get(stamp, 0.0) for other in plus) - sum(other.get(stamp, 0.0) for other in less))
+             load_profile.house_watts(
+                 sum(other.get(stamp, 0.0) for other in plus) - sum(other.get(stamp, 0.0) for other in less),
+                 sum(other.get(stamp, 0.0) for other in charging), loss))
             for stamp in plus[0]
         ]
         away = [date.fromisoformat(day) for day in self._data["absent_days"]]

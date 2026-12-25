@@ -18,6 +18,8 @@ from .const import (
     CONF_ADDITIONAL_DISCHARGE,
     CONF_BATTERY_POWER,
     CONF_BSFAI_ENTRY,
+    CONF_CAR_CHARGE,
+    CONF_CAR_LOSS,
     CONF_CAPACITY,
     CONF_EXPENSIVE_THRESHOLD,
     CONF_GRID_IMPORT,
@@ -30,6 +32,7 @@ from .const import (
     CONF_PRICE_ENTITY,
     CONF_PV,
     CONF_SOC_ENTITY,
+    DEFAULT_CAR_LOSS,
     DOMAIN,
     SOURCE_KEYS,
     default_expensive_threshold,
@@ -131,13 +134,15 @@ class PreisampelConfigFlow(ConfigFlow, domain=DOMAIN):
             vol.Optional(CONF_EXPENSIVE_THRESHOLD): _number(-1000, 10000, f"{currency}/kWh"),
             vol.Optional(CONF_HOUSE_LOAD): _sensor(multiple=True),
             vol.Optional(CONF_LOAD_EXCLUDE): _sensor(multiple=True),
+            vol.Optional(CONF_CAR_CHARGE): _sensor(multiple=True),
+            vol.Optional(CONF_CAR_LOSS): _number(0, 50, "%"),
             vol.Optional(CONF_PRESENCE): selector.EntitySelector(selector.EntitySelectorConfig(
                 domain=["person", "device_tracker", "group", "binary_sensor", "input_boolean"], multiple=True)),
             vol.Optional(CONF_HOLIDAY_COUNTRY): selector.CountrySelector(),
             vol.Optional(CONF_HOLIDAY_SUBDIV): selector.TextSelector(),
         })
         suggested = {CONF_EXPENSIVE_THRESHOLD: default_expensive_threshold(currency),
-                     CONF_HOLIDAY_COUNTRY: self.hass.config.country, **values}
+                     CONF_HOLIDAY_COUNTRY: self.hass.config.country, CONF_CAR_LOSS: DEFAULT_CAR_LOSS, **values}
         # Frueher ein einzelner Sensor
         if isinstance(suggested.get(CONF_HOUSE_LOAD), str):
             suggested[CONF_HOUSE_LOAD] = [suggested[CONF_HOUSE_LOAD]]

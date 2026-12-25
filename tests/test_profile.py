@@ -79,6 +79,15 @@ def test_holidays_count_as_sundays():
     assert p.weekday_days[6][12] == 8                                # 6 Sonntage + 2 Feiertage
 
 
+def test_car_without_wallbox_meter():
+    # Auto meldet 6,6 kW, 12 % Verlust -> 7,5 kW aus dem Netz
+    assert round(profile.house_watts(8100, 6600, 12)) == 600
+    # Die Hausmessung zeigt die Ladung nicht: das Auto laedt woanders
+    assert profile.house_watts(700, 6600, 12) == 700
+    # Kein Laden
+    assert profile.house_watts(700, 0, 12) == 700 and profile.house_watts(700, 30, 12) == 700
+
+
 def test_small_steps_within_limits():
     assert profile.step_towards(390, 620) == 430   # hoechstens 10 %
     assert profile.step_towards(390, 400) == 400

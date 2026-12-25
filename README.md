@@ -314,6 +314,26 @@ Wochenende; je mehr Tage ein Wochentag hat, desto mehr zählt sein eigenes Profi
 Beispiel: Netzzähler `sensor.netz_leistung` und Akku `sensor.akku_ac_ausgang` als Hausverbrauch,
 `sensor.wallbox_gesamtleistung` und `sensor.akku_ac_eingang` als Großverbraucher.
 
+### Wallbox ohne Zähler: Schätzung über das Auto
+
+Misst deine Wallbox keine Leistung, das Auto aber schon, kannst du hilfsweise die **Ladeleistung des Autos**
+eintragen (Feld „Notlösung ohne Wallbox-Zähler“), dazu den **Ladeverlust** in Prozent (vorbelegt 12 %).
+
+- **Wann du das brauchst:** nur, wenn es für die Wallbox keinen Leistungssensor gibt. Hat die Wallbox einen Zähler,
+  nimm immer diesen – er misst, was wirklich aus dem Netz kommt. **Nie beides eintragen**, sonst wird doppelt
+  abgezogen.
+- **Rechnung:** Aus dem Netz kommt mehr, als im Akku ankommt. Abgezogen wird **Ladeleistung ÷ (1 − Verlust)**.
+  Beispiel: Das Auto meldet 6,6 kW, der Verlust ist 12 % → 6,6 ÷ 0,88 = **7,5 kW** werden abgezogen. Den Verlust
+  kannst du selbst bestimmen: (von der Wallbox oder dem Zähler gemessene kWh − im Auto angekommene kWh) ÷ gemessene
+  kWh, über einige Ladungen gemittelt.
+- **Nur zu Hause:** Die Langzeitstatistik kennt den Standort des Autos nicht. Die Preisampel zieht die Ladung
+  deshalb nur in Stunden ab, in denen die Hausmessung mindestens 80 % dieser Leistung auch zeigt. Lädt das Auto an
+  einer fremden Säule, bleibt der Hausverbrauch unverändert.
+- **Warum es ungenauer ist:** Die Cloud des Autos meldet verspätet und in Stufen (oft im Abstand mehrerer Minuten);
+  der Verlust ist nicht fest, sondern steigt bei kleiner Ladeleistung und Kälte; lädt das Auto unterwegs, während zu
+  Hause zufällig ebenso viel verbraucht wird, wird fälschlich abgezogen. Weil das Profil mit dem Median über viele
+  Tage rechnet, fallen einzelne solche Stunden kaum ins Gewicht.
+
 ### Abwesenheit
 
 Unter **Wer zu Hause sein kann** wählst du Personen, Tracker oder Schalter. Sind alle länger als 24 Stunden weg –
