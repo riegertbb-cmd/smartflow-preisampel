@@ -298,6 +298,9 @@ class Auto:
             self.suggestion = self._data["suggestion"] = suggestion
             return
         prices = ladder["p"]
+        # Das Profil kann in diesem Lauf erst entstanden sein - nicht den Stand der Leiter nehmen
+        first = dt_util.parse_datetime(ladder["start"])
+        load_w = self.loads([(first + timedelta(minutes=15 * i), 0.0) for i in range(len(prices))], now)
         rest = prices[max(0, index):]
         if max(rest) - min(rest) < 0.001:
             # Fester Preis: nichts zu optimieren
@@ -318,7 +321,7 @@ class Auto:
             very_cheap=ladder.get("very_cheap") or 0.0, very_expensive=ladder.get("very_expensive") or 0.0,
             expensive_threshold=ladder.get("expensive_threshold") or 0.0,
             avg_charge_price=ladder.get("avg_charge_price"), feed_in=ladder.get("feed_in"),
-            efficiency=efficiency, cost_out=cost / (efficiency or 1), mode=mode, load_w=ladder.get("load_w"))
+            efficiency=efficiency, cost_out=cost / (efficiency or 1), mode=mode, load_w=load_w)
         pack = optimizer.Battery(**{key: battery[key] for key in optimizer.Battery.__dataclass_fields__})
 
         def values(key: str) -> list[float]:
@@ -390,6 +393,9 @@ class Auto:
         if not active:
             return "suggesting"
         return "active" if any(self.may_apply(key, now) for key in active) else "collecting"
+
+    def summary(self, now: datetime) -> dict[str, Any]:
+        return {"state": self.state(now), "suggestion": self.suggestion, "days": self.days, "days_needed": MIN_DAYS}
 
     def attributes(self, now: datetime) -> dict[str, Any]:
         return {

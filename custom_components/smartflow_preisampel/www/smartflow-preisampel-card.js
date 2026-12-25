@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.2.0.2";
+const PA_VERSION = "2.2.0.3";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 // Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
@@ -63,6 +63,12 @@ const PA_TEXT = {
     optimize_same: (end) => `Für die Preise bis ${end} sind die Werte schon optimal.`,
     optimize_flat: (end, money, d, m) => `Bis ${end} bringt keine Einstellung mehr als ${money}. Schieber auf gemäßigte Werte gestellt (Abschlag ${d} %, Aufschlag ${m} %, nah am BSFAI-Standard).`,
     optimize_apply: "Wirkt erst nach „In BSFAI übernehmen“.",
+    auto_note: (d, m, g, gain) => `Autooptimierung: Vorschlag Talpreis-Abschlag ${d} %, Peakpreis-Aufschlag ${m} %, Gewinnmarge ${g} % (≈ ${gain} mehr als jetzt).`,
+    auto_state: {
+      suggesting: () => "Nur Vorschlag – die Schalter „automatisch pflegen“ sind aus.",
+      collecting: (days, need) => `Übernimmt selbst, sobald ${need} Tage beobachtet sind (bisher ${days}).`,
+      active: () => "Wird automatisch gepflegt.",
+    },
     optimize_no_gain: (end, cost, max) => `Entladen lohnt sich bis ${end} kaum: Akku-Strom kostet ${cost}, der höchste Preis ist ${max}.`,
     optimize_tomorrow: "Die Preise für morgen sind noch nicht da – später noch einmal optimieren.",
     optimize_missing: (list) => `Zum Optimieren fehlt noch von BSFAI: ${list}.`,
@@ -115,6 +121,12 @@ const PA_TEXT = {
     optimize_same: (end) => `For the prices until ${end} the values are already optimal.`,
     optimize_flat: (end, money, d, m) => `Until ${end} no setting saves more than ${money}. Sliders set to moderate values (discount ${d} %, markup ${m} %, close to the BSFAI default).`,
     optimize_apply: "Takes effect only after “Apply to BSFAI”.",
+    auto_note: (d, m, g, gain) => `Auto-optimisation: suggests valley discount ${d} %, peak markup ${m} %, profit margin ${g} % (≈ ${gain} more than now).`,
+    auto_state: {
+      suggesting: () => "Suggestion only – the “maintain automatically” switches are off.",
+      collecting: (days, need) => `Applies by itself once ${need} days have been observed (${days} so far).`,
+      active: () => "Maintained automatically.",
+    },
     optimize_no_gain: (end, cost, max) => `Discharging hardly pays until ${end}: battery energy costs ${cost}, the highest price is ${max}.`,
     optimize_tomorrow: "Tomorrow's prices are not available yet – optimise again later.",
     optimize_missing: (list) => `Optimising still needs from BSFAI: ${list}.`,
@@ -1439,13 +1451,22 @@ class SmartflowPreisampelCard extends HTMLElement {
     return { avg: n ? sum / n : null, hours: n * V.step / 3600000 };
   }
 
+  // Was die Autooptimierung der Integration zuletzt vorgeschlagen hat
+  _autoNote(L) {
+    const a = this._state()?.attributes?.auto, s = a?.suggestion;
+    if (!a || !s || s.discount == null) return "";
+    const t = this._t();
+    const how = t.auto_state[a.state] ? t.auto_state[a.state](a.days, a.days_needed) : "";
+    return `<div class="note">${t.auto_note(s.discount, s.markup, s.margin, this._money(s.gain, L?.currency))} ${how}</div>`;
+  }
+
   _renderEstimate(V) {
     const box = this.shadowRoot.querySelector(".estimate");
     if (!box) return;
     const L = this._state()?.attributes?.ladder;
     // Hinweis vom Optimieren-Knopf; leuchtet direkt nach dem Klick kurz auf,
     // damit man sieht, dass der Klick angekommen ist
-    const note = this._optNote ? `<div class="note${Date.now() - (this._optAt || 0) < 400 ? " flash" : ""}">${this._optNote}</div>` : "";
+    const note = (this._optNote ? `<div class="note${Date.now() - (this._optAt || 0) < 400 ? " flash" : ""}">${this._optNote}</div>` : "") + this._autoNote(L);
     // Ohne Ø Ladepreis bzw. aktuellen Preis gibt es keine Ersparnis - der Hinweis,
     // was zum Optimieren fehlt, muss trotzdem sichtbar bleiben
     if (!L || V.costOut === null || V.nowIndex < 0) { box.innerHTML = note; return; }

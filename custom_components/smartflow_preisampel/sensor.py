@@ -33,7 +33,7 @@ class PreisampelSensor(CoordinatorEntity[PreisampelCoordinator], SensorEntity):
     _attr_icon = "mdi:traffic-light"
     # Die Leiter ist gross (192 Slots x 5 Reihen) und aendert sich laufend. Im
     # Recorder waere sie nutzlos und wuerde ab 16 KB ohnehin still verworfen.
-    _unrecorded_attributes = frozenset({"ladder", "entities", "selftest", "bsfai_version", "bsfai_entry_id"})
+    _unrecorded_attributes = frozenset({"ladder", "entities", "selftest", "bsfai_version", "bsfai_entry_id", "auto"})
 
     def __init__(self, coordinator: PreisampelCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
@@ -59,6 +59,8 @@ class PreisampelSensor(CoordinatorEntity[PreisampelCoordinator], SensorEntity):
             "bsfai_version": data.get("bsfai_version"),
             # Fuer die Karte: wartet beim Uebernehmen, bis BSFAI fertig neu geladen hat
             "bsfai_entry_id": data.get("bsfai_entry_id"),
+            # Fuer die Karte: letzter Vorschlag der Autooptimierung
+            "auto": self.coordinator.auto.summary(dt_util.now()),
         }
 
 
