@@ -75,7 +75,7 @@ class AutoSensor(CoordinatorEntity[PreisampelCoordinator], SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = AUTO_STATES
     _attr_icon = "mdi:auto-fix"
-    _unrecorded_attributes = frozenset({"profile", "log", "suggestion"})
+    _unrecorded_attributes = frozenset({"profile", "log", "suggestion", "thermal"})
 
     def __init__(self, coordinator: PreisampelCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)

@@ -269,6 +269,80 @@ async def test_holiday_dates():
     assert auto_mod.date(2027, 1, 6) not in auto_mod.holiday_dates("DE", "NW", [2027])
 
 
+def fake_recorder(rows):
+    """Recorder-Statistik nachstellen: rows = {entity_id: [{start, mean}]}."""
+    import types
+    recorder = types.ModuleType("homeassistant.components.recorder")
+
+    class Instance:
+        async def async_add_executor_job(self, func, *args):
+            return func(*args)
+
+    recorder.get_instance = lambda hass: Instance()
+    stats = types.ModuleType("homeassistant.components.recorder.statistics")
+    stats.statistics_during_period = lambda hass, start, end, ids, period, units, types_: {
+        entity_id: rows[entity_id] for entity_id in ids if entity_id in rows}
+    sys.modules["homeassistant.components.recorder"] = recorder
+    sys.modules["homeassistant.components.recorder.statistics"] = stats
+
+
+def heat_pump_history(days):
+    """Haus 400 W, dazu eine Waermepumpe: 100 W je Grad unter 15 Grad."""
+    first = NOW - timedelta(days=days)
+    house, pump, temp = [], [], []
+    for hour in range(days * 24):
+        stamp = (first + timedelta(hours=hour)).timestamp()
+        outside = 4 + 8 * math.sin(hour / 24 * 2 * math.pi) + 6 * math.sin(hour / 240 * 2 * math.pi)
+        watts = 100 * max(0, 15 - outside)
+        house.append({"start": stamp, "mean": 400 + watts})
+        pump.append({"start": stamp, "mean": watts})
+        temp.append({"start": stamp, "mean": outside})
+    return {"sensor.house": house, "sensor.pump": pump, "sensor.outside": temp}
+
+
+SLOTS = [(NOW + timedelta(minutes=15 * i), 0.0) for i in range(8)]
+
+
+async def test_without_device_nothing_changes():
+    fake_recorder(heat_pump_history(30))
+    hass, a, data, _ = await setup()
+    await a._refresh_profile({"house_load": ["sensor.house"]}, NOW)
+    plain = a.loads(SLOTS, NOW)
+    assert a.thermal is None and plain[0] > 900      # die Waermepumpe steckt im Profil
+    # Angabe der Aussentemperatur allein aendert nichts
+    hass2, b, _, _ = await setup()
+    await b._refresh_profile({"house_load": ["sensor.house"], "outdoor_temperature": "sensor.outside"}, NOW)
+    assert b.thermal is None and b.loads(SLOTS, NOW) == plain
+
+
+async def test_heat_pump_follows_forecast():
+    fake_recorder(heat_pump_history(30))
+    hass, a, data, _ = await setup()
+    config = {"house_load": ["sensor.house"], "thermal_power": ["sensor.pump"],
+              "outdoor_temperature": "sensor.outside", "weather": "weather.home"}
+
+    async def call(domain, service, payload, blocking=False, return_response=False):
+        assert (domain, service) == ("weather", "get_forecasts")
+        return {"weather.home": {"forecast": [
+            {"datetime": (NOW + timedelta(hours=offset)).isoformat(), "temperature": -3.0 if offset else 9.0}
+            for offset in range(3)]}}
+    hass.services.async_call = call
+    await a._refresh_profile(config, NOW)
+    assert a.thermal is not None
+    loads = a.loads(SLOTS, NOW)
+    assert abs(loads[0] - (400 + 600)) < 80          # 9 Grad -> 600 W
+    assert abs(loads[4] - (400 + 1800)) < 150        # -3 Grad -> 1800 W
+    assert a.profile.load(NOW) is not None and abs(a.profile.load(NOW) - 400) < 1
+
+
+async def test_heat_pump_with_too_little_data_stays_in_profile():
+    fake_recorder(heat_pump_history(2))
+    hass, a, data, _ = await setup()
+    await a._refresh_profile({"house_load": ["sensor.house"], "thermal_power": ["sensor.pump"],
+                              "outdoor_temperature": "sensor.outside"}, NOW)
+    assert a.thermal is None
+
+
 async def main():
     async def no_sleep(_seconds):
         return None

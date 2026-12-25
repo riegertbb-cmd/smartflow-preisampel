@@ -28,7 +28,10 @@
           "holiday_country": "Feiertage: Land",
           "holiday_subdivision": "Feiertage: Bundesland/Region (Kürzel, z. B. BW)",
           "car_charge_power": "Notlösung ohne Wallbox-Zähler: Ladeleistung der Autos (W)",
-          "car_charge_loss_pct": "Ladeverlust zwischen Wallbox und Auto-Akku"
+          "car_charge_loss_pct": "Ladeverlust zwischen Wallbox und Auto-Akku",
+          "thermal_power": "Wärmepumpe/Klimaanlage: Leistung (W)",
+          "outdoor_temperature": "Außentemperatur (°C)",
+          "weather": "Wetter für die Temperaturvorhersage"
         },
         "data_description": {
           "capacity_kwh": "Für die Ersparnis in Geld und für Optimieren. Darf leer bleiben, wenn sie aus einer früheren Version übernommen wurde oder Battery SmartFlow AI das Gerät direkt anbindet.",
@@ -38,7 +41,10 @@
           "presence": "Sind alle länger als 24 Stunden weg, gilt das Haus als abwesend: Diese Tage zählen nicht ins normale Profil, und die Schätzung rechnet mit dem Verbrauch eines leeren Hauses.",
           "holiday_country": "Feiertage zählen im Verbrauchsprofil wie Sonntage, ebenso Heiligabend und Silvester.",
           "car_charge_power": "Nur wenn die Wallbox selbst keine Leistung misst: die Ladeleistung, die das Auto meldet. Nie zusätzlich zur Wallbox eintragen. Abgezogen wird Ladeleistung ÷ (1 − Verlust), und nur in Stunden, in denen die Hausmessung diese Leistung auch zeigt – sonst hat das Auto woanders geladen.",
-          "car_charge_loss_pct": "Aus dem Netz kommt mehr, als im Akku ankommt. Üblich sind 10–15 %, bei kleiner Ladeleistung mehr."
+          "car_charge_loss_pct": "Aus dem Netz kommt mehr, als im Akku ankommt. Üblich sind 10–15 %, bei kleiner Ladeleistung mehr.",
+          "thermal_power": "Freiwillig, auch mehrere Geräte. Ihr Verbrauch hängt von der Außentemperatur ab: Die Preisampel lernt ihn aus dem Verlauf je Temperaturstufe und rechnet ihn mit der Vorhersage auf die nächsten Stunden um. Braucht zusätzlich die Außentemperatur. Ohne Angabe ändert sich nichts. Bisher nur mit künstlichen Daten geprüft.",
+          "outdoor_temperature": "Sensor mit Langzeitstatistik, in Grad Celsius.",
+          "weather": "Liefert die stündliche Vorhersage. Ohne sie gilt für alle Stunden die aktuelle Außentemperatur."
         }
       },
       "reconfigure": {
@@ -61,7 +67,10 @@
           "holiday_country": "Feiertage: Land",
           "holiday_subdivision": "Feiertage: Bundesland/Region (Kürzel, z. B. BW)",
           "car_charge_power": "Notlösung ohne Wallbox-Zähler: Ladeleistung der Autos (W)",
-          "car_charge_loss_pct": "Ladeverlust zwischen Wallbox und Auto-Akku"
+          "car_charge_loss_pct": "Ladeverlust zwischen Wallbox und Auto-Akku",
+          "thermal_power": "Wärmepumpe/Klimaanlage: Leistung (W)",
+          "outdoor_temperature": "Außentemperatur (°C)",
+          "weather": "Wetter für die Temperaturvorhersage"
         },
         "data_description": {
           "capacity_kwh": "Für die Ersparnis in Geld und für Optimieren. Darf leer bleiben, wenn sie aus einer früheren Version übernommen wurde oder Battery SmartFlow AI das Gerät direkt anbindet.",
@@ -71,7 +80,10 @@
           "presence": "Sind alle länger als 24 Stunden weg, gilt das Haus als abwesend: Diese Tage zählen nicht ins normale Profil, und die Schätzung rechnet mit dem Verbrauch eines leeren Hauses.",
           "holiday_country": "Feiertage zählen im Verbrauchsprofil wie Sonntage, ebenso Heiligabend und Silvester.",
           "car_charge_power": "Nur wenn die Wallbox selbst keine Leistung misst: die Ladeleistung, die das Auto meldet. Nie zusätzlich zur Wallbox eintragen. Abgezogen wird Ladeleistung ÷ (1 − Verlust), und nur in Stunden, in denen die Hausmessung diese Leistung auch zeigt – sonst hat das Auto woanders geladen.",
-          "car_charge_loss_pct": "Aus dem Netz kommt mehr, als im Akku ankommt. Üblich sind 10–15 %, bei kleiner Ladeleistung mehr."
+          "car_charge_loss_pct": "Aus dem Netz kommt mehr, als im Akku ankommt. Üblich sind 10–15 %, bei kleiner Ladeleistung mehr.",
+          "thermal_power": "Freiwillig, auch mehrere Geräte. Ihr Verbrauch hängt von der Außentemperatur ab: Die Preisampel lernt ihn aus dem Verlauf je Temperaturstufe und rechnet ihn mit der Vorhersage auf die nächsten Stunden um. Braucht zusätzlich die Außentemperatur. Ohne Angabe ändert sich nichts. Bisher nur mit künstlichen Daten geprüft.",
+          "outdoor_temperature": "Sensor mit Langzeitstatistik, in Grad Celsius.",
+          "weather": "Liefert die stündliche Vorhersage. Ohne sie gilt für alle Stunden die aktuelle Außentemperatur."
         }
       }
     },

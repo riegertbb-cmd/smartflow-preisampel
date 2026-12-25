@@ -20,7 +20,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import optimizer, profile as load_profile
+from . import optimizer, profile as load_profile, thermal
 from .const import (
     AUTO_KEYS,
     AUTO_LIMITS,
@@ -30,7 +30,10 @@ from .const import (
     CONF_HOLIDAY_SUBDIV,
     CONF_HOUSE_LOAD,
     CONF_LOAD_EXCLUDE,
+    CONF_OUTDOOR_TEMP,
     CONF_PRESENCE,
+    CONF_THERMAL,
+    CONF_WEATHER,
     DEFAULT_CAR_LOSS,
     DEFAULT_MAX_STEP,
     DEFAULT_MIN_GAIN,
@@ -55,6 +58,8 @@ SWITCH_FOR = {"discount": "auto_valley", "markup": "auto_peak", "margin": "auto_
 PRESENT_STATES = ("home", "on")
 AWAY_AFTER = timedelta(hours=24)
 PROFILE_REFRESH = timedelta(hours=6)
+# Mit Waermepumpe/Klimaanlage oefter, damit die Temperaturvorhersage frisch bleibt
+THERMAL_REFRESH = timedelta(hours=1)
 LOG_LENGTH = 50
 SIGNAL = f"{DOMAIN}_auto"
 
@@ -96,6 +101,10 @@ class Auto:
         self._data: dict[str, Any] = {}
         self._profile_at: datetime | None = None
         self._holidays: set[date] = set()
+        # Gelerntes Temperaturverhalten von Waermepumpe/Klimaanlage und die Vorhersage dazu
+        self.thermal: thermal.Model | None = None
+        self._forecast: dict[datetime, float] = {}
+        self._outdoor: str | None = None
         self._running = False
         # Stand des letzten Abrufs (Leiter, Entities)
         self.data: dict[str, Any] = {}
@@ -191,10 +200,51 @@ class Auto:
         values = [self.profile.load(when, absent, when.date() in self._holidays) for when in local]
         if all(value is None for value in values):
             return None
+        if self.thermal is not None:
+            # Das Profil enthaelt die Geraete nicht - sie kommen je nach Temperatur dazu
+            values = [None if value is None else value + self.thermal.predict(self._temperature(when))
+                      for value, when in zip(values, local)]
         return [None if value is None else round(value, 1) for value in values]
 
+    def _temperature(self, when: datetime) -> float | None:
+        """Vorhergesagte Aussentemperatur der Stunde; jenseits der Vorhersage
+        ihr letzter Wert, ohne Vorhersage die aktuelle Messung."""
+        hour = dt_util.as_utc(when).replace(minute=0, second=0, microsecond=0)
+        if hour in self._forecast:
+            return self._forecast[hour]
+        earlier = [stamp for stamp in self._forecast if stamp <= hour]
+        if earlier:
+            return self._forecast[max(earlier)]
+        state = self.hass.states.get(self._outdoor) if self._outdoor else None
+        try:
+            return float(state.state) if state else None
+        except ValueError:
+            return None
+
+    async def _refresh_forecast(self, config: dict[str, Any]) -> None:
+        weather = config.get(CONF_WEATHER)
+        if not weather:
+            self._forecast = {}
+            return
+        try:
+            response = await self.hass.services.async_call(
+                "weather", "get_forecasts", {"entity_id": weather, "type": "hourly"},
+                blocking=True, return_response=True)
+            forecast = {}
+            for item in ((response or {}).get(weather) or {}).get("forecast") or []:
+                stamp = dt_util.parse_datetime(str(item.get("datetime") or ""))
+                if stamp is not None and item.get("temperature") is not None:
+                    forecast[dt_util.as_utc(stamp).replace(minute=0, second=0, microsecond=0)] = float(item["temperature"])
+            self._forecast = forecast
+        except Exception as err:  # noqa: BLE001
+            self.coordinator.note(logging.WARNING, f"Temperaturvorhersage nicht lesbar ({type(err).__name__}: {err})")
+
     async def _refresh_profile(self, config: dict[str, Any], now: datetime) -> None:
-        if self._profile_at is not None and now - self._profile_at < PROFILE_REFRESH:
+        devices = as_list(config.get(CONF_THERMAL))
+        outdoor = config.get(CONF_OUTDOOR_TEMP)
+        self._outdoor = outdoor
+        interval = THERMAL_REFRESH if devices and outdoor else PROFILE_REFRESH
+        if self._profile_at is not None and now - self._profile_at < interval:
             return
         add = as_list(config.get(CONF_HOUSE_LOAD))
         if not add:
@@ -216,7 +266,8 @@ class Auto:
 
             start = dt_util.as_utc(dt_util.start_of_local_day(now) - timedelta(days=PROFILE_DAYS))
             rows = await get_instance(self.hass).async_add_executor_job(
-                statistics_during_period, self.hass, start, None, {*add, *minus, *cars}, "hour", None, {"mean"})
+                statistics_during_period, self.hass, start, None,
+                {*add, *minus, *cars, *devices, *([outdoor] if devices and outdoor else [])}, "hour", None, {"mean"})
         except Exception as err:  # noqa: BLE001
             self.coordinator.note(logging.WARNING, f"Verbrauchsprofil: Statistik nicht lesbar ({type(err).__name__}: {err})")
             return
@@ -233,11 +284,24 @@ class Auto:
         # ihn zaehlt die Stunde nicht. Fehlt ein anderer - etwa ein Akku, den es
         # damals noch nicht gab -, zaehlt er als 0.
         charging = [series(entity_id) for entity_id in cars]
+        # Waermepumpe/Klimaanlage: gegen die Aussentemperatur lernen. Nur wenn
+        # das gelingt, kommen sie aus dem Profil heraus und je nach Vorhersage
+        # wieder dazu - sonst bleibt das Profil, wie es ohne diese Angabe waere.
+        heating = [series(entity_id) for entity_id in devices] if devices and outdoor else []
+        self.thermal = None
+        if heating:
+            temperatures = {row["start"]: row["mean"] for row in rows.get(outdoor, []) if row.get("mean") is not None}
+            self.thermal = thermal.learn(
+                (temperatures[stamp], sum(other.get(stamp, 0.0) for other in heating))
+                for stamp in plus[0] if stamp in temperatures and any(stamp in other for other in heating))
+            await self._refresh_forecast(config)
+        learned = heating if self.thermal is not None else []
         samples = [
             (dt_util.as_local(dt_util.utc_from_timestamp(stamp)),
              load_profile.house_watts(
                  sum(other.get(stamp, 0.0) for other in plus) - sum(other.get(stamp, 0.0) for other in less),
-                 sum(other.get(stamp, 0.0) for other in charging), loss))
+                 sum(other.get(stamp, 0.0) for other in charging), loss)
+             - sum(other.get(stamp, 0.0) for other in learned))
             for stamp in plus[0]
         ]
         away = [date.fromisoformat(day) for day in self._data["absent_days"]]
@@ -261,8 +325,9 @@ class Auto:
         stale = last_run is None or now - last_run >= timedelta(hours=24)
         optimize = new_prices or (stale and end > now)
         # Das Profil auch ohne neuen Lauf frisch halten - die Karte rechnet damit
+        interval = THERMAL_REFRESH if config.get(CONF_THERMAL) and config.get(CONF_OUTDOOR_TEMP) else PROFILE_REFRESH
         profile_due = bool(as_list(config.get(CONF_HOUSE_LOAD))) and (
-            self._profile_at is None or now - self._profile_at >= PROFILE_REFRESH)
+            self._profile_at is None or now - self._profile_at >= interval)
         if optimize or profile_due:
             self._running = True
             self.hass.async_create_task(self._run(config, end, now, optimize), f"{DOMAIN} autooptimierung")
@@ -339,6 +404,11 @@ class Auto:
         current = {key: self._current(key) for key in NUMBERS}
         absent = self.absent(now)
         base_target = self.profile.base_load(absent)
+        if base_target is not None and self.thermal is not None:
+            # Die Grundlast in BSFAI ist ein einziger Wert: die Geraete mit dem
+            # Mittel der naechsten 24 Stunden dazurechnen
+            hours = [now + timedelta(hours=offset) for offset in range(24)]
+            base_target += sum(self.thermal.predict(self._temperature(hour)) for hour in hours) / len(hours)
         suggestion: dict[str, Any] = {
             "time": now.isoformat(timespec="seconds"), "until": dt_util.as_local(end).isoformat(timespec="minutes"),
             "absent": absent, "base_load": None if base_target is None else round(base_target),
@@ -467,5 +537,6 @@ class Auto:
             "min_gain": self.min_gain,
             "max_step": self.max_step,
             "profile": self.profile.as_dict(),
+            "thermal": None if self.thermal is None else self.thermal.as_dict(),
             "log": self.log[-20:],
         }

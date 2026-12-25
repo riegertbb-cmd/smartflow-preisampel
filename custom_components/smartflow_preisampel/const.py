@@ -29,6 +29,11 @@ CONF_PRESENCE = "presence"
 CONF_CAR_CHARGE = "car_charge_power"
 CONF_CAR_LOSS = "car_charge_loss_pct"
 DEFAULT_CAR_LOSS = 12.0
+# Temperaturabhaengiger Verbrauch: Leistung von Waermepumpe/Klimaanlage (W),
+# Aussentemperatur mit Verlauf, und eine Wetter-Entity fuer die Vorhersage
+CONF_THERMAL = "thermal_power"
+CONF_OUTDOOR_TEMP = "outdoor_temperature"
+CONF_WEATHER = "weather"
 # Feiertage zaehlen im Profil wie Sonntage: Land und Bundesland/Region
 CONF_HOLIDAY_COUNTRY = "holiday_country"
 CONF_HOLIDAY_SUBDIV = "holiday_subdivision"
@@ -40,7 +45,7 @@ SOURCE_KEYS = (
     CONF_PRICE_ENTITY, CONF_SOC_ENTITY, CONF_BATTERY_POWER, CONF_GRID_POWER, CONF_GRID_IMPORT,
     CONF_PV, CONF_ADDITIONAL_CHARGE, CONF_ADDITIONAL_DISCHARGE, CONF_CAPACITY, CONF_EXPENSIVE_THRESHOLD,
     CONF_HOUSE_LOAD, CONF_LOAD_EXCLUDE, CONF_PRESENCE, CONF_HOLIDAY_COUNTRY, CONF_HOLIDAY_SUBDIV,
-    CONF_CAR_CHARGE, CONF_CAR_LOSS,
+    CONF_CAR_CHARGE, CONF_CAR_LOSS, CONF_THERMAL, CONF_OUTDOOR_TEMP, CONF_WEATHER,
 )
 
 # Schalter der Autooptimierung (alle anfangs aus) und "Abwesend"

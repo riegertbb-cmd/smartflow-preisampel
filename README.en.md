@@ -331,6 +331,33 @@ loss** in percent (default 12 %, applies to all cars entered).
   to consume just as much, it is subtracted wrongly. Because the profile uses the median over many days, single
   hours like that hardly matter.
 
+### Heat pump and air conditioning: consumption by outdoor temperature
+
+> **Not yet proven in everyday use.** So far this part has only been tested with artificial data, not on a real
+> installation. Without a device entered it changes nothing.
+
+On a cold day a heat pump needs many times what it needs on a mild one – a profile by weekday and time of day does
+not capture that. If you enter the **power of heat pump and/or air conditioning** (several devices are possible)
+and a sensor for the **outdoor temperature**, the Preisampel works like this:
+
+1. It removes these devices from the load profile.
+2. From the history it learns the usual consumption of the devices per temperature step (2 °C wide, median). No
+   fixed heating or cooling limit is needed: below the heating limit the learned consumption rises with the cold,
+   above the cooling limit with the heat, in between the standby power remains.
+3. For the estimate, the consumption matching the **forecast temperature** is added per hour. The forecast comes
+   from the chosen weather entity; without it the current outdoor temperature applies to all hours.
+
+- The devices do **not** belong to the large consumers as well – they are normal consumption that the battery
+  supplies too.
+- The model only exists from 72 hours of history in at least three temperature steps. Until then everything stays
+  with the normal profile, which simply includes the devices.
+- For temperatures never seen in the history the trend at the edge is continued cautiously (at most 1.5 times the
+  largest learned value). After the first cold spell of the season the estimate is therefore worse than later.
+- Time-of-day effects of the devices (night setback, hot water at fixed times, blocking times) are not modelled.
+- The devices must be included in the house consumption you entered – otherwise something would be subtracted
+  that is not in there.
+- Temperatures in degrees Celsius.
+
 ### Absence
 
 Under **Who can be at home** you choose persons, trackers or switches. If everyone is away for more than 24 hours –

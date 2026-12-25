@@ -336,6 +336,34 @@ eintragen (Feld „Notlösung ohne Wallbox-Zähler“, auch mehrere Autos), dazu
   Hause zufällig ebenso viel verbraucht wird, wird fälschlich abgezogen. Weil das Profil mit dem Median über viele
   Tage rechnet, fallen einzelne solche Stunden kaum ins Gewicht.
 
+### Wärmepumpe und Klimaanlage: Verbrauch nach Außentemperatur
+
+> **Noch nicht im Alltag erprobt.** Dieser Teil ist bisher nur mit künstlichen Daten geprüft, nicht an einer echten
+> Anlage. Ohne eingetragenes Gerät ändert er nichts.
+
+Eine Wärmepumpe braucht an einem kalten Tag ein Vielfaches von dem, was sie an einem milden braucht – ein Profil
+nach Wochentag und Uhrzeit trifft das nicht. Trägst du die **Leistung von Wärmepumpe und/oder Klimaanlage** ein
+(auch mehrere Geräte) und dazu einen Sensor für die **Außentemperatur**, rechnet die Preisampel so:
+
+1. Sie nimmt diese Geräte aus dem Verbrauchsprofil heraus.
+2. Aus dem Verlauf lernt sie je Temperaturstufe (2 °C breit) den üblichen Verbrauch der Geräte (Median). Eine feste
+   Heiz- oder Kühlgrenze braucht es nicht: Unter der Heizgrenze steigt der gelernte Verbrauch mit der Kälte, über
+   der Kühlgrenze mit der Hitze, dazwischen bleibt die Bereitschaftsleistung.
+3. Für die Schätzung kommt je Stunde der Verbrauch dazu, der zur **vorhergesagten Temperatur** passt. Die Vorhersage
+   liefert die gewählte Wetter-Entity; ohne sie gilt für alle Stunden die aktuelle Außentemperatur.
+
+- Die Geräte gehören **nicht** zusätzlich zu den Großverbrauchern – sie sind normaler Verbrauch, den der Akku
+  mitversorgt.
+- Das Modell entsteht erst ab 72 Stunden Verlauf in mindestens drei Temperaturstufen. Bis dahin bleibt alles beim
+  normalen Profil, in dem die Geräte einfach enthalten sind.
+- Für Temperaturen, die im Verlauf noch nie vorkamen, wird der Trend am Rand vorsichtig fortgesetzt (höchstens das
+  1,5-Fache des größten gelernten Werts). Nach dem ersten Kälteeinbruch der Saison ist die Schätzung deshalb
+  schlechter als später.
+- Tageszeit-Effekte der Geräte (Nachtabsenkung, Warmwasser zu festen Zeiten, Sperrzeiten) bildet das Modell nicht ab.
+- Die Geräte müssen im eingetragenen Hausverbrauch mitgemessen sein – sonst würde etwas abgezogen, das gar nicht
+  enthalten ist.
+- Temperaturen in Grad Celsius.
+
 ### Abwesenheit
 
 Unter **Wer zu Hause sein kann** wählst du Personen, Tracker oder Schalter. Sind alle länger als 24 Stunden weg –
