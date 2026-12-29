@@ -33,6 +33,21 @@ Tapping a grid import bar shows where that hour's electricity went:
 
 The pictures show sample data with two batteries. You choose the colour scheme in the card editor.
 
+## New in 2.4
+
+- **Second blue line, dashed:** the cost of the energy in the battery **including charging losses**. When the electricity
+  price is above it, discharging pays off (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery))
+
+## New in 2.3
+
+- **What did the energy in the battery cost?** A **blue line** in the chart shows what one kWh that is in the battery right
+  now has cost. When the electricity price is above it, energy from the battery is cheaper than from the grid
+- **Does discharging pay off?** The header tells you, including charging losses, e.g. “Energy in the battery: paid
+  17.2 ct/kWh, 21.2 ct/kWh incl. charging losses · Discharging pays off: +5.3 ct/kWh”
+- Both are switched on and can be switched off in the card editor with “Show the cost of the energy in the battery”
+  (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery))
+- The minimum version is now Home Assistant 2024.11
+
 ## New in 2.1
 
 - **Public entities only:** settings, thresholds and charge prices are read from Battery SmartFlow AI's entities,
@@ -64,6 +79,7 @@ the price traffic light then uses the sensors BSFAI creates for the device.
 - **Price levels** as coloured areas per 15-minute slot: very cheap · valley · neutral · expensive · peak · very expensive
 - **Thresholds** as lines: charge threshold (valley), discharge threshold, peak threshold and the fixed
   very-cheap and very-expensive thresholds. Tapping a legend entry shows or hides it
+- **Energy in the battery** as a blue line: what one kWh that is in the battery right now has cost; dashed including charging losses
 - **History**: a strip below the chart shows what BSFAI actually did (charging · discharging · idle)
 - **Previous days**: use ‹ › at the top to page back – prices and the thresholds BSFAI used back then, plus battery, grid import and PV. As far back as Home Assistant keeps its history (usually 10 days). The simulator only applies to today.
 - **State of charge, grid import and PV** (see [New in 2.0](#new-in-20))
@@ -93,7 +109,7 @@ The price traffic light does not know individual appliances.
 
 ## Requirements
 
-- Home Assistant 2024.10 or newer
+- Home Assistant 2024.11 or newer
 - [Battery SmartFlow AI](https://github.com/PalmManiac/battery-smartflow-ai), set up and running
   (tested with 5.1.x and 5.2.x, most recently 5.2.6; checked against 6.0, including energy scopes made of several sensors)
 - For the state of charge, grid and PV curves the sensors should be recorded by the recorder (Home Assistant default)
@@ -150,6 +166,7 @@ extra_soc_name: Battery 2
 | `height` | `340` | Chart height in pixels (250–900) |
 | `battery_name` | name of the state of charge sensor | Name of the battery BSFAI controls – on its line and, if there is a second battery, on the history strip |
 | `show_history` | `true` | Show the history strip (what BSFAI did) |
+| `show_stored_cost` | `true` | Blue lines and header: what the energy in the battery has cost and whether discharging pays off (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery)) |
 | `show_simulator` | `true` | Show the simulator |
 | `simulation_on` | `true` | Simulator switched on when the card opens |
 | `extra_soc` | – | Additional state of charge sensor, drawn as its own line |
@@ -185,7 +202,7 @@ The formulas are re-implemented from BSFAI. For every slot the price traffic lig
 
 ## What does the saving mean?
 
-The card header and the tooltip show the **saving**, for example “Saving +17.6 ct/kWh”:
+The card header and the tooltip show the **saving**, for example “Discharging pays off: +17.6 ct/kWh”:
 
 > **Saving = grid price − what one kWh from the battery has cost**
 
@@ -199,7 +216,8 @@ expensive hours, where it saves the most. It only discharges above the discharge
 
 **What one kWh from the battery has cost** (“Battery energy costs” in the tooltip):
 
-- It is based on the **average battery charge price** from BSFAI's cost ledger: all grid charging at its price plus
+- If the price traffic light knows the [cost of the energy that is in the battery right now](#cost-of-the-energy-in-the-battery), it uses that.
+- Otherwise it is based on the **average battery charge price** from BSFAI's cost ledger: all grid charging at its price plus
   PV charging at the feed-in tariff you gave up, averaged over every kWh charged since the start.
 - **Charging losses come on top.** Less comes out of the battery than went in. The price traffic light therefore
   divides the charge price by the **measured efficiency**: kWh out of the battery ÷ kWh into the battery, also from
@@ -207,9 +225,37 @@ expensive hours, where it saves the most. It only discharges above the discharge
 - While BSFAI has charged less than 20 kWh in total, this ratio is too unreliable. The card then calculates without
   losses and says so in the tooltip.
 
-Please note: the saving is an **average view**. The charge price is averaged over the whole runtime, not the price of
+Please note: with the average charge price the saving is an **average view**. It is averaged over the whole runtime, not the price of
 the energy currently in the battery. The efficiency is an approximation – energy the battery exports to the grid
 instead of the house is not counted as discharge by BSFAI.
+
+### Cost of the energy in the battery
+
+The price traffic light uses the energy that is in the battery **right now**, not the average since the beginning. This value
+applies to the header, the tooltip, the saving in the simulator and “Optimise”; the thresholds are still calculated like
+BSFAI does. If you do not want this, switch off **“Show the cost of the energy in the battery”** in the card editor. BSFAI's
+average charge price is then used everywhere.
+
+In the chart a **blue line** shows what one kWh that is in the battery now has cost (without charging losses). When the
+electricity price is above it, energy from the battery is cheaper than from the grid.
+
+The **dashed blue line** shows the same cost **including charging losses**: when the electricity price is above it,
+discharging pays off. It appears once BSFAI has measured enough to know the efficiency (from 20 kWh of charged energy).
+
+Tap “Energy in battery” or “incl. charging losses” in the legend to hide a line; when the battery is empty there is none.
+
+To do so, the card replays the last 5 days in 5-minute steps:
+
+- Every charge mixes its price into the battery content. Discharging reduces the content but does not change the price per
+  kWh. When the battery reaches its minimum state of charge, the calculation starts afresh.
+- **Grid energy** counts at the price when it was charged, **PV surplus** at the feed-in tariff you gave up, energy from a
+  **second battery** at the grid price at that moment.
+- **Discharging pays off** when the current price is higher than this cost including charging losses. BSFAI may still wait
+  if more expensive hours are coming.
+
+This needs the state of charge, the battery power and the BSFAI sensor for the current grid price in the Home Assistant
+history. If the price is unknown for more than 30 % of the content, there are no blue lines and the card uses the average
+charge price. Like the split of the grid import, this is an estimate based on measurements.
 
 ### Saving in the simulator – per kWh and in total
 
