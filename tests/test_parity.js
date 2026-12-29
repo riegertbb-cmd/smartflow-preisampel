@@ -41,7 +41,7 @@ function viaCard(sc) {
   const inputs = { discount: input(sc.ranges.discount, sc.discount), markup: input(sc.ranges.markup, sc.markup), margin: input([0, 100, 1], sc.margin) };
   const c = Object.create(Card.prototype);
   Object.assign(c, { _sim: { on: true, discount: sc.discount, markup: sc.markup, margin: sc.margin, very_cheap: 0, very_expensive: 0 },
-    _state: () => ({ attributes: { ladder } }), _t: () => vm.runInContext("PA_TEXT.de", ctx), _loc: () => "de", _showValue() {}, _markDirty() {}, _update() {},
+    _cfg: {}, _state: () => ({ attributes: { ladder } }), _t: () => vm.runInContext("PA_TEXT.de", ctx), _loc: () => "de", _showValue() {}, _markDirty() {}, _update() {},
     shadowRoot: { querySelector: (q) => { const m = /data-key="(\w+)"/.exec(q); return m ? inputs[m[1]] : { classList: { remove() {} } }; } } });
   c._optimize();
   const V = c._view(), L = ladder, B = sc.battery;

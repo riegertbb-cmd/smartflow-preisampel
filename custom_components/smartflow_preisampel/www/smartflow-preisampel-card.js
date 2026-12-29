@@ -11,7 +11,7 @@
  * Rechenkern ladder() wie ladder.py der Integration (nur für den Simulator).
  */
 
-const PA_VERSION = "2.2.0.12";
+const PA_VERSION = "2.4.0.1";
 // Akkudaten, die Ersparnis in Euro und Optimieren brauchen (Attribut ladder.battery)
 const PA_BATTERY_KEYS = ["capacity_kwh", "soc", "soc_min", "soc_max", "max_charge_w", "max_discharge_w", "base_load_w"];
 // Standardwerte von BSFAI (const.py: DEFAULT_VALLEY_FACTOR 0.85, DEFAULT_PEAK_FACTOR 1.35).
@@ -26,6 +26,8 @@ const PA_ECONOMIC_ROUNDTRIP = 0.81;
 // aeltere BSFAI = Automatik). "Wirtschaftlich" zieht die Verluste schon selbst ab,
 // "Autarkie" und "Manuell" laden nicht nach Preis aus dem Netz.
 const PA_MARGIN_FLOOR_MODES = [null, "automatic", "winter"];
+// So viele Tage zurück sucht die Karte die Ladungen, aus denen der Akku-Inhalt stammt
+const PA_STOCK_DAYS = 5;
 const PA_TAG = "smartflow-preisampel-card";
 
 const PA_TEXT = {
@@ -53,6 +55,17 @@ const PA_TEXT = {
     day_back: "Einen Tag zurück", day_fwd: "Einen Tag vor", to_now: "Zurück zu jetzt", today: "heute", yesterday: "gestern",
     past_none: "Für diesen Tag ist kein Preisverlauf gespeichert. Home Assistant behält den Verlauf normalerweise 10 Tage.",
     past_old: "Für frühere Tage braucht die Preisampel den BSFAI-Sensor „Aktuell Bezugspreis“. Er wurde nicht gefunden – ist er in BSFAI deaktiviert?",
+    stored: "Strom im Akku: bezahlt", stored_loss: (cost) => `mit Ladeverlusten ${cost}`, stored_empty: "Akku leer",
+    stock_line: "Strom im Akku", stock_pill: (price) => `Akku ${price}`,
+    stock_line_title: "Was eine kWh gekostet hat, die jetzt im Akku steckt (ohne Ladeverluste). Liegt der Strompreis über der Linie, ist der Strom aus dem Akku billiger als der aus dem Netz.",
+    stock_loss_line: "inkl. Ladeverlusten", stock_loss_pill: (price) => `inkl. Verluste ${price}`,
+    stock_loss_title: "Was eine kWh aus dem Akku wirklich kostet, Ladeverluste eingerechnet. Liegt der Strompreis über dieser Linie, lohnt sich Entladen.",
+    stored_none: "Strom im Akku: Kosten noch unbekannt",
+    stored_none_title: "Dafür braucht die Preisampel aus den letzten Tagen: Ladestand, Akkuleistung und den BSFAI-Sensor „Aktuell Bezugspreis“ – und den Preis, zu dem der größte Teil des Akku-Inhalts geladen wurde.",
+    stored_title: "Was der Strom gekostet hat, der jetzt im Akku steckt – aus den Ladungen der letzten Tage: Netzstrom zum Preis beim Laden, PV-Überschuss zur entgangenen Einspeisevergütung, Strom aus einem anderen Akku zum Netzpreis in dem Moment. Der zweite Wert rechnet die Ladeverluste ein: Ab diesem Strompreis lohnt sich Entladen.",
+    pays: "Entladen lohnt sich:", pays_not: "Entladen lohnt sich nicht:",
+    pays_title: "Preis jetzt minus Kosten des Stroms im Akku samt Ladeverlusten. Ob BSFAI jetzt entlädt, hängt trotzdem von der Entladeschwelle ab: Kommen noch teurere Stunden, hebt BSFAI den Strom dafür auf.",
+    cost_stock: (paid, eff) => (eff ? `Strom im Akku: bezahlt ${paid} ÷ Wirkungsgrad ${eff}` : `Strom im Akku: bezahlt ${paid}, ohne Ladeverluste (noch zu wenig Messwerte)`),
     margin_now: "Entladen bringt",
     margin_now_title: "Preis jetzt minus Kosten einer kWh aus dem Akku (Ø Ladepreis ÷ Wirkungsgrad). Negativ heißt: Netzstrom ist gerade billiger als Akku-Strom, Entladen würde je kWh so viel kosten.",
     estimate: (end) => `Bis ${end} über der Entladeschwelle`,
@@ -145,6 +158,17 @@ const PA_TEXT = {
     day_back: "One day back", day_fwd: "One day forward", to_now: "Back to now", today: "today", yesterday: "yesterday",
     past_none: "No price history is stored for this day. Home Assistant usually keeps history for 10 days.",
     past_old: "Earlier days need the BSFAI sensor for the current grid price. It was not found – is it disabled in BSFAI?",
+    stored: "Energy in the battery: paid", stored_loss: (cost) => `${cost} incl. charging losses`, stored_empty: "Battery empty",
+    stock_line: "Energy in battery", stock_pill: (price) => `Battery ${price}`,
+    stock_line_title: "What one kWh that is in the battery now has cost (without charging losses). When the electricity price is above the line, energy from the battery is cheaper than from the grid.",
+    stock_loss_line: "incl. charging losses", stock_loss_pill: (price) => `incl. losses ${price}`,
+    stock_loss_title: "What one kWh from the battery really costs, charging losses included. When the electricity price is above this line, discharging pays off.",
+    stored_none: "Energy in the battery: cost not known yet",
+    stored_none_title: "This needs data from the last few days: state of charge, battery power and the BSFAI sensor for the current grid price – and the price at which most of the energy in the battery was charged.",
+    stored_title: "What the energy now in the battery has cost – from the charging of the last few days: grid energy at the price when it was charged, PV surplus at the feed-in tariff you gave up, energy from another battery at the grid price at that moment. The second value includes charging losses: above this electricity price discharging pays off.",
+    pays: "Discharging pays off:", pays_not: "Discharging does not pay off:",
+    pays_title: "Current price minus the cost of the energy in the battery including charging losses. Whether BSFAI discharges now still depends on the discharge threshold: if more expensive hours are coming, BSFAI saves the energy for them.",
+    cost_stock: (paid, eff) => (eff ? `energy in the battery: paid ${paid} ÷ efficiency ${eff}` : `energy in the battery: paid ${paid}, without losses (not enough data yet)`),
     margin_now: "Discharging gains",
     margin_now_title: "Current price minus the cost of one kWh from the battery (avg. charge price ÷ efficiency). Negative means grid power is cheaper than battery power right now; discharging would cost this much per kWh.",
     estimate: (end) => `Until ${end} above the discharge threshold`,
@@ -223,7 +247,7 @@ const PA_LINES = ["valley", "effective", "peak", "very_cheap", "very_expensive"]
 const PA_THEMES = {
   wattrio: {
     cls: { b: "#3ee08f", l: "#3ee08f", m: "#7f9bb8", h: "#ff6a3d", p: "#ff6a3d", x: "#ff6a3d" },
-    line: { valley: "#3ee08f", effective: "#ff6a3d", peak: "#cfeaff", very_cheap: "#3ee08f", very_expensive: "#ff6a3d" },
+    line: { valley: "#3ee08f", effective: "#ff6a3d", peak: "#cfeaff", very_cheap: "#3ee08f", very_expensive: "#ff6a3d", stock: "#3f8cff" },
     act: { c: "#3ee08f", d: "#ff6a3d", i: "rgba(214,236,255,.18)" },
     bats: ["#e8f4ff", "#ff6b9d", "#8f7dff", "#4dd0e1", "#ffa94d"],
     bar: "#4db2ff", pv: "#ffd43b", now: "#cfeaff",
@@ -238,7 +262,7 @@ const PA_THEMES = {
   },
   neon: {
     cls: { b: "#2ecc71", l: "#2ecc71", m: "#f1c40f", h: "#e74c3c", p: "#e74c3c", x: "#e74c3c" },
-    line: { valley: "#2ecc71", effective: "#e74c3c", peak: "#d0d3d4", very_cheap: "#2ecc71", very_expensive: "#e74c3c" },
+    line: { valley: "#2ecc71", effective: "#e74c3c", peak: "#d0d3d4", very_cheap: "#2ecc71", very_expensive: "#e74c3c", stock: "#2f6bff" },
     act: { c: "#2ecc71", d: "#e74c3c", i: "rgba(255,255,255,.14)" },
     bats: ["#38a3ec", "#e0559a", "#9b6cf0", "#4dd0e1", "#ff9f43"],
     bar: "#d7ff1f", pv: "#ffffff", now: "#b06ad0",
@@ -248,7 +272,7 @@ const PA_THEMES = {
   },
   bsfai: {
     cls: { b: "#25914d", l: "#56cf83", m: "#f0c34e", h: "#e8964a", p: "#f0765b", x: "#c44830" },
-    line: { valley: "#16c4df", effective: "#f4d78b", peak: "#b7c4ce", very_cheap: "#a8e5ba", very_expensive: "#f2aaaa" },
+    line: { valley: "#16c4df", effective: "#f4d78b", peak: "#b7c4ce", very_cheap: "#a8e5ba", very_expensive: "#f2aaaa", stock: "#4a8dff" },
     act: { c: "#1bb7df", d: "#f0c34e", i: "#3b4046" },
     bats: ["#e7e9eb", "#f2aaaa", "#a78bfa", "#16c4df", "#e8964a"],
     bar: "#9fb3c8", pv: "#fff3b0", now: "#dff8ff",
@@ -322,6 +346,47 @@ function paLadder(p, s) {
 }
 
 const PA_AUTO_KEYS = ["auto_valley", "auto_peak", "auto_margin", "auto_base_load", "away", "autooptimierung"];
+/* Woher kam die Ladung? Alle Werte in kWh desselben Zeitraums. Haus = Bezug + PV + Entladen − Laden − Einspeisung;
+   PV deckt zuerst das Haus, PV-Überschuss lädt die Akkus, was dann noch geladen wird, kam aus dem Netz. */
+function paSplit(imp, exp, pv, ch, dis) {
+  const house = Math.max(0, imp + pv + dis - ch - exp);
+  const pvToBat = Math.min(ch, Math.max(0, pv - house));
+  return { house, pvToBat, gridToBat: Math.min(imp, Math.max(0, ch - pvToBat)) };
+}
+
+/* Was hat der Strom gekostet, der jetzt im Akku steckt?
+   Spielt die letzten Tage nach: Jede Ladung mischt ihren Preis in den Akku-Inhalt, Entladen lässt den Preis je kWh
+   gleich und macht nur den Inhalt kleiner. Wie viel drin ist, sagt der Ladestand (nutzbar ab soc_min).
+   rows:  je 5 Minuten { t, ch, cost } – geladene kWh und was sie gekostet haben (cost null = Preis unbekannt)
+   socAt: Ladestand in % zum Zeitpunkt t oder null
+   Ergebnis: avg je geladener kWh, share = Anteil des Inhalts mit bekanntem Preis, line = Verlauf [t, avg] */
+function paStock(rows, socAt, { soc_min = 0, capacity_kwh = null } = {}) {
+  let s0 = null, avg = null, known = 0, unknown = 0, kwh = 0, cost = 0, blind = 0;
+  const line = [];
+  const share = () => (known + unknown > 0 ? known / (known + unknown) : avg === null ? 0 : 1);
+  for (const r of rows) {
+    const s1 = socAt(r.t + 300);
+    if (r.ch > 0.001) { if (r.cost === null) blind += r.ch; else { kwh += r.ch; cost += r.cost; } }
+    if (s1 === null) continue;
+    const level = Math.max(0, s1 - soc_min);
+    if (s0 === null) unknown = level;
+    else {
+      const all = kwh + blind;
+      if (s1 > s0 && all > 0) {
+        // Springt der Ladestand (Kalibrierung), zählt höchstens, was wirklich geladen wurde
+        const add = capacity_kwh > 0 ? Math.min(s1 - s0, all / capacity_kwh * 100 + 1) : s1 - s0, part = add * kwh / all;
+        if (part > 0) { avg = known > 0 ? (avg * known + cost / kwh * part) / (known + part) : cost / kwh; known += part; }
+        unknown += add - part;
+      }
+      if (s1 !== s0) kwh = cost = blind = 0;
+      const sum = known + unknown;
+      if (sum > 0) { known *= level / sum; unknown *= level / sum; } else unknown = level;
+    }
+    s0 = s1;
+    line.push([r.t + 300, share() >= 0.7 ? avg : null]);
+  }
+  return { avg: share() >= 0.7 ? avg : null, share: share(), empty: s0 !== null && s0 <= soc_min + 0.5, line };
+}
 
 class SmartflowPreisampelCard extends HTMLElement {
   static getStubConfig(hass) {
@@ -336,6 +401,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       entity: "Preisampel-Sensor", title: "Titel", theme: "Farbwelt", height: "Höhe (px)",
       wattrio: "Akkus, Netzbezug und PV aus Wattrio Energiefluss",
       show_history: "Verlauf anzeigen (was BSFAI getan hat)", show_simulator: "Simulator anzeigen", show_auto: "Schalter der Autooptimierung im Simulator anzeigen", simulation_on: "Simulator beim Öffnen eingeschaltet",
+      show_stored_cost: "Kosten des Stroms im Akku anzeigen (lohnt sich Entladen?)",
       battery_power: "Akku-Leistung (W, + = Entladen)", grid_power: "Netzleistung (W, + = Bezug)", pv_power: "PV-Leistung (W)",
       battery_name: "Name des BSFAI-Akkus (leer = Name des Ladestand-Sensors)",
       second_name: "Name", extra_soc: "Ladestand-Sensor", extra_soc_name: "Name der Linie",
@@ -344,6 +410,7 @@ class SmartflowPreisampelCard extends HTMLElement {
       entity: "Price traffic light sensor", title: "Title", theme: "Colour scheme", height: "Height (px)",
       wattrio: "Batteries, grid import and PV from Wattrio Energiefluss",
       show_history: "Show history (what BSFAI did)", show_simulator: "Show simulator", show_auto: "Show the auto-optimisation switches in the simulator", simulation_on: "Simulator switched on when opened",
+      show_stored_cost: "Show the cost of the energy in the battery (does discharging pay off?)",
       battery_power: "Battery power (W, + = discharging)", grid_power: "Grid power (W, + = import)", pv_power: "PV power (W)",
       battery_name: "Name of the BSFAI battery (empty = name of the state of charge sensor)",
       second_name: "Name", extra_soc: "State of charge sensor", extra_soc_name: "Line name",
@@ -358,6 +425,7 @@ class SmartflowPreisampelCard extends HTMLElement {
           { name: "height", selector: { number: { min: 250, max: 900, step: 10, mode: "box" } } },
         ] },
         { name: "battery_name", selector: { text: {} } },
+        { name: "show_stored_cost", default: true, selector: { boolean: {} } },
         { name: "show_history", selector: { boolean: {} } },
         { name: "show_simulator", selector: { boolean: {} } },
         { name: "show_auto", selector: { boolean: {} } },
@@ -384,11 +452,12 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (!config || !config.entity) throw new Error("entity required");
     // Aus 1.x: bsfai_style wählt die Farbwelt BSFAI; eigene Farben (colors) gibt es vorerst nicht mehr
     if (config && !config.theme && config.bsfai_style) config = { ...config, theme: "bsfai" };
-    this._cfg = { theme: "wattrio", height: 340, simulator_open: true, show_history: true, show_simulator: true, show_auto: true, simulation_on: true, wattrio: false, refresh_minutes: 5, ...config };
+    this._cfg = { theme: "wattrio", height: 340, simulator_open: true, show_history: true, show_simulator: true, show_auto: true, show_stored_cost: true, simulation_on: true, wattrio: false, refresh_minutes: 5, ...config };
     this._T = PA_THEMES[this._cfg.theme] || PA_THEMES.wattrio;
     this._built = false;
     this._src = null; this._x = null; this._act = null; this._sim = null;
     this._off = 0; this._hist = null;
+    this._stock = undefined; this._stockAt = 0; this._stockAsked = config.show_stored_cost === true;
     this._hidden = new Set(this._cfg.hidden || ["peak", "very_cheap", "very_expensive"]);
     this._simOpen = this._cfg.simulator_open !== false;
     if (this._hass) this._init();
@@ -409,8 +478,8 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (!this._ro) this._ro = new ResizeObserver(() => { clearTimeout(this._rt); this._rt = setTimeout(() => this._update(), 80); });
     if (this._chartEl) this._ro.observe(this._chartEl);
     clearInterval(this._timer);
-    this._timer = setInterval(() => { if (!this._off) this._loadExtra(); }, (this._cfg?.refresh_minutes || 5) * 60000);
-    if (this._built && this._hass) this._loadExtra();
+    this._timer = setInterval(() => { if (!this._off) this._loadExtra(); this._loadStock(); }, (this._cfg?.refresh_minutes || 5) * 60000);
+    if (this._built && this._hass) { this._loadExtra(); this._loadStock(); }
     if (!this._outside) this._outside = (ev) => { if (this._svg && this._hideTip && !ev.composedPath().includes(this._svg)) this._hideTip(); };
     window.addEventListener("click", this._outside, true);
   }
@@ -444,6 +513,7 @@ class SmartflowPreisampelCard extends HTMLElement {
     this._setupSimulator();
     this._update();
     this._loadExtra();
+    this._loadStock();
   }
 
   _build() {
@@ -731,12 +801,13 @@ class SmartflowPreisampelCard extends HTMLElement {
     const nowIndex = Math.min(L.n - 1, Math.max(-1, Math.floor((Date.now() - t0) / step)));
     const avg = typeof L.avg_charge_price === "number" ? L.avg_charge_price : null;
     const eff = typeof L.efficiency === "number" && L.efficiency > 0 ? L.efficiency : null;
-    // Kosten des Akku-Stroms: Ladepreis der aktuellen Füllung. Die Schwellen
-    // oben rechnen wie BSFAI weiter mit dem Ø Ladepreis seit Beginn.
+    // Kosten des Akku-Stroms: zuerst der nachgerechnete Akku-Inhalt (show_stored_cost), sonst der Ladepreis der
+    // aktuellen Füllung aus BSFAI, sonst der Ø Ladepreis. Die Schwellen rechnen wie BSFAI weiter mit dem Ø seit Beginn.
+    const stock = this._cfg.show_stored_cost && this._stock && this._stock.avg !== null ? this._stock : null;
     const fill = typeof L.cost_charge_price === "number" ? L.cost_charge_price : null;
-    const base = fill !== null ? fill : avg;
+    const base = stock ? stock.avg : fill !== null ? fill : avg;
     const costOut = base === null ? null : base / (eff || 1);
-    return { ...v, n: L.n, t0, step, unit, nowIndex, currency: L.currency, avg: base, eff, costOut, fill: fill !== null && fill !== avg, mode: L.ai_mode || null, load: Array.isArray(L.load_w) ? L.load_w : null };
+    return { ...v, n: L.n, t0, step, unit, nowIndex, currency: L.currency, avg: base, eff, costOut, stock, fill: !stock && fill !== null && fill !== avg, mode: L.ai_mode || null, load: Array.isArray(L.load_w) ? L.load_w : null };
   }
 
   _update() {
@@ -781,12 +852,16 @@ class SmartflowPreisampelCard extends HTMLElement {
     const lv = document.createElement("span"); lv.className = "lv"; lv.style.color = T.cls[k];
     lv.textContent = `${t.classes[k]} · ${this._fmtP(V.p[V.nowIndex], V.unit)}`;
     const parts = [`${t.now}: `, lv];
-    if (V.costOut !== null) {
-      const m = V.p[V.nowIndex] - V.costOut;
-      const val = document.createElement("span"); val.className = "lv"; val.style.color = m >= 0 ? T.cls.l : T.cls.p;
-      val.textContent = this._fmtSigned(m, V.unit);
-      const keep = document.createElement("span"); keep.className = "keep"; keep.title = t.margin_now_title; keep.append(`${t.margin_now} `, val);
-      parts.push(" · ", keep);
+    const span = (cls, title, ...c) => { const e = document.createElement("span"); e.className = cls; e.title = title; e.append(...c); return e; };
+    const bold = (text, color) => { const e = document.createElement("span"); e.className = "lv"; e.style.color = color; e.textContent = text; return e; };
+    if (V.stock) {
+      const loss = V.eff ? `, ${t.stored_loss(this._fmtP(V.costOut, V.unit))}` : "";
+      parts.push(" · ", V.stock.empty ? span("stored", t.stored_title, t.stored_empty) : span("stored", t.stored_title, `${t.stored} `, bold(this._fmtP(V.stock.avg, V.unit), T.lbl), loss));
+    // Fehlen die Daten dafür, sagt es die Karte nur, wenn jemand die Anzeige selbst eingeschaltet hat
+    } else if (this._stockAsked && this._stock !== undefined) parts.push(" · ", span("stored", t.stored_none_title, t.stored_none));
+    if (V.costOut !== null && !(V.stock && V.stock.empty)) {
+      const m = V.p[V.nowIndex] - V.costOut, val = bold(this._fmtSigned(m, V.unit), m >= 0 ? T.cls.l : T.cls.p);
+      parts.push(" · ", V.stock ? span("keep", t.pays_title, `${m >= 0 ? t.pays : t.pays_not} `, val) : span("keep", t.margin_now_title, `${t.margin_now} `, val));
     }
     if (V.sim) parts.push(` · ${t.simulation}`);
     box.append(...parts);
@@ -809,6 +884,10 @@ class SmartflowPreisampelCard extends HTMLElement {
     for (const k of PA_LINES) {
       if ((k === "very_cheap" || k === "very_expensive") && !(V[k] > 0)) continue;
       items.push({ key: k, sw: `<i class="sw dash" style="border-color:${T.line[k]}"></i>`, label: t.short[k], title: t[k] });
+    }
+    if (V.stock && !V.stock.empty) {
+      items.push({ key: "stock", sw: `<i class="sw ln" style="background:${T.line.stock}"></i>`, label: t.stock_line, title: t.stock_line_title });
+      if (V.eff) items.push({ key: "stock_loss", sw: `<i class="sw dash" style="border-color:${T.line.stock}"></i>`, label: t.stock_loss_line, title: t.stock_loss_title });
     }
     if (this._cfg.show_history && this._act) {
       items.push(null);
@@ -983,6 +1062,60 @@ class SmartflowPreisampelCard extends HTMLElement {
     this._update();
   }
 
+  // show_stored_cost (Standard an): Verlauf der letzten Tage laden und den Akku-Inhalt nachrechnen. Höchstens alle 15 Minuten,
+  // weil es einige Tage 5-Minuten-Werte sind; beim Entladen ändert sich der Preis je kWh ohnehin nicht.
+  async _loadStock() {
+    if (!this._cfg.show_stored_cost || this._loadingStock || Date.now() - (this._stockAt || 0) < 14 * 60000) return;
+    const hass = this._hass, a = this._state()?.attributes || {}, L = a.ladder, e = a.entities || {}, c = this._cfg;
+    if (!L || !L.n) return;
+    const list = (v) => [].concat(v || []).filter((x) => typeof x === "string" && x);
+    const power = c.battery_power || e.battery_power, b2 = this._second();
+    this._stockAt = Date.now();
+    if (!e.soc || !power || !e.price_now) { this._stock = null; return; }
+    this._loadingStock = true;
+    try {
+      const gp = list(c.grid_power).length ? list(c.grid_power) : list(e.grid_power), gi = gp.length ? [] : list(e.grid_import);
+      const pv = list(c.pv_power).length ? list(c.pv_power) : list(e.pv);
+      const now = Date.now() / 1000, from = Math.floor((now - PA_STOCK_DAYS * 86400) / 300) * 300;
+      const rng = { start_time: new Date(from * 1000).toISOString(), end_time: new Date(now * 1000).toISOString() };
+      const ids = [...new Set([power, ...gp, ...gi, ...pv, b2?.charge, b2?.discharge].filter(Boolean))];
+      const [st, hi] = await Promise.all([
+        hass.callWS({ type: "recorder/statistics_during_period", ...rng, statistic_ids: ids, period: "5minute", types: ["mean"] }),
+        hass.callWS({ type: "history/history_during_period", ...rng, entity_ids: [e.soc, e.price_now], minimal_response: true, no_attributes: true, significant_changes_only: false }),
+      ]);
+      const toSec = (x) => { const n = typeof x === "number" ? x : Date.parse(x); return n > 1e11 ? n / 1000 : n; };
+      // letzter gültiger Wert zum Zeitpunkt t; die Zeitpunkte kommen aufsteigend
+      const at = (pts) => { let j = 0, cur = null; return (t) => { while (j < pts.length && pts[j][0] <= t) cur = pts[j++][1]; return cur; }; };
+      const pts = (id, f = 1) => ((hi && hi[id]) || []).map((x) => [x.lu != null ? x.lu : Date.parse(x.last_updated) / 1000, parseFloat(x.s != null ? x.s : x.state) * f]).filter((x) => isFinite(x[1]));
+      const cent = /^(ct|rp|p\/|¢)/i.test(String(hass.states[e.price_now]?.attributes?.unit_of_measurement || "")) ? 0.01 : 1;
+      const priceAt = at(pts(e.price_now, cent)), socAt = at(pts(e.soc));
+      const slots = new Map();
+      const put = (id, f) => { const k = this._kw(id) / 12; for (const q of (st && st[id]) || []) if (q.mean != null) { const t = toSec(q.start), o = slots.get(t) || { net: 0, imp: 0, pv: 0, bat: 0, ch2: 0, dis2: 0 }; f(o, q.mean * k); slots.set(t, o); } };
+      put(power, (o, v) => { o.bat += v; }); // + = Entladen wie in BSFAI
+      for (const id of gp) put(id, (o, v) => { o.net += v; });
+      for (const id of gi) put(id, (o, v) => { o.imp += Math.max(0, v); });
+      for (const id of pv) put(id, (o, v) => { o.pv += Math.max(0, v); });
+      if (b2?.charge) put(b2.charge, (o, v) => { o.ch2 += Math.max(0, v); });
+      if (b2?.discharge) put(b2.discharge, (o, v) => { o.dis2 += Math.max(0, v); });
+      const grid = gp.length + gi.length > 0, feed = typeof L.feed_in === "number" ? L.feed_in : 0;
+      const rows = [...slots].sort((x, z) => x[0] - z[0]).map(([t, o]) => {
+        const ch = Math.max(0, -o.bat), price = priceAt(t + 150);
+        if (!ch) return { t, ch, cost: 0 };
+        if (price === null) return { t, ch, cost: null };
+        const all = ch + o.ch2, dis = Math.max(0, o.bat) + o.dis2, imp = gp.length ? Math.max(0, o.net) : o.imp;
+        // Ohne Netzsensor ist die Herkunft unbekannt: dann zählt alles als Netzstrom
+        if (!grid) return { t, ch, cost: ch * price };
+        const { pvToBat, gridToBat } = paSplit(imp, Math.max(0, -o.net), o.pv, all, dis);
+        // Der Rest kam aus einem anderen Akku (Netzpreis) oder, ohne dessen Entladung, aus nicht gemessenem Überschuss
+        const rest = Math.max(0, all - pvToBat - gridToBat), other = Math.min(rest, o.dis2);
+        return { t, ch, cost: ch / all * ((gridToBat + other) * price + (pvToBat + rest - other) * feed) };
+      });
+      this._stock = paStock(rows, socAt, L.battery || {});
+    } catch (err) { this._stock = null; console.warn("smartflow-preisampel: Akku-Inhalt", err); }
+    this._loadingStock = false;
+    this._update();
+  }
+
   // PV in kW, mehrere Sensoren addiert (5-Minuten-Statistik; ohne Statistik der Verlauf eines einzelnen Sensors)
   async _loadPv(ids, rng) {
     const hass = this._hass, toSec = (x) => { const n = typeof x === "number" ? x : Date.parse(x); return n > 1e11 ? n / 1000 : n; };
@@ -1042,6 +1175,12 @@ class SmartflowPreisampelCard extends HTMLElement {
     const all = V.p.filter((v) => v != null).map((v) => v * f);
     for (const k of ["valley", "effective", "peak"]) if (vis(k)) V[k].forEach((v) => { if (v != null) all.push(v * f); });
     for (const k of ["very_cheap", "very_expensive"]) if (vis(k) && V[k] > 0) all.push(V[k] * f);
+    // Blaue Linie: was der Strom gekostet hat, der jetzt im Akku steckt (Option show_stored_cost)
+    const stock = V.stock && !V.stock.empty && vis("stock") ? V.stock.avg : null;
+    if (stock !== null) all.push(stock * f);
+    // Gestrichelt dazu: derselbe Preis mit Ladeverlusten – ab hier lohnt sich Entladen. Ohne bekannten Wirkungsgrad keine Linie
+    const stockLoss = V.stock && !V.stock.empty && V.eff && vis("stock_loss") ? V.costOut : null;
+    if (stockLoss !== null) all.push(stockLoss * f);
     const hi = Math.max(...all), lo = Math.min(0, ...all);
     const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
     const pStep = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
@@ -1222,6 +1361,16 @@ class SmartflowPreisampelCard extends HTMLElement {
       if (!vis(k) || !(V[k] > 0)) continue;
       this._el("line", { x1: x0, x2: x1, y1: Yp(V[k]), y2: Yp(V[k]), stroke: T.line[k], "stroke-width": 1, "stroke-opacity": 0.7, "stroke-dasharray": "2 4" }, g);
     }
+    if (stock !== null) {
+      const at = { x1: x0, x2: x1, y1: Yp(stock), y2: Yp(stock) };
+      this._el("line", { ...at, stroke: T.surf, "stroke-width": 5, "stroke-opacity": 0.7 }, g);
+      this._el("line", { ...at, stroke: T.line.stock, "stroke-width": 2.6 }, g);
+    }
+    if (stockLoss !== null) {
+      const at = { x1: x0, x2: x1, y1: Yp(stockLoss), y2: Yp(stockLoss) };
+      this._el("line", { ...at, stroke: T.surf, "stroke-width": 4.4, "stroke-opacity": 0.6 }, g);
+      this._el("line", { ...at, stroke: T.line.stock, "stroke-width": 2.2, "stroke-dasharray": "9 6" }, g);
+    }
     if (now > t0 && now < t1) {
       this._el("line", { x1: X(now), x2: X(now), y1: y0, y2: y1 + stripH, stroke: T.now, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, g);
       this._txt(g, X(now), y0 - 4, `${t.now} ${hhmm(now)}`, { class: "ax", fill: T.now, "text-anchor": "middle" });
@@ -1280,6 +1429,8 @@ class SmartflowPreisampelCard extends HTMLElement {
     if (now > t0 && now < t1) {
       SOC.forEach((s, i) => { const v = s[s.length - 1].v; if (v != null && vis("bat" + i)) items.push({ y: Ys(v), s: `${this._num(v, 0)} %`, c: T.bats[i % T.bats.length] }); });
       if (V.nowIndex >= 0) { const k = V.cls[V.nowIndex]; items.push({ y: Yp(V.p[V.nowIndex]), s: `${this._num(V.p[V.nowIndex] * f, V.unit.digits)} ${V.unit.short}`, c: T.cls[k] }); }
+      if (stock !== null) items.push({ y: Yp(stock), s: t.stock_pill(`${this._num(stock * f, V.unit.digits)} ${V.unit.short}`), c: T.line.stock });
+      if (stockLoss !== null) items.push({ y: Yp(stockLoss), s: t.stock_loss_pill(`${this._num(stockLoss * f, V.unit.digits)} ${V.unit.short}`), c: T.line.stock });
       if (PV.length && vis("pv")) { const v = PV[PV.length - 1].v || 0; items.push({ y: Math.min(Yb(v), y1 - 10), s: `PV ${v < 1 ? this._num(v * 1000, 0) + " W" : this._num(v, 1) + " kW"}`, c: T.pv }); }
     }
     items.forEach((it) => { it.cy = it.y; });
@@ -1361,11 +1512,14 @@ class SmartflowPreisampelCard extends HTMLElement {
       h += row(t.valley, this._fmtP(V.valley[i], V.unit), dash(T.line.valley), charge ? "hl" : "");
       h += row(t.effective, this._fmtP(V.effective[i], V.unit), dash(T.line.effective), discharge ? "hl" : "");
     }
-    const avg = V.avgs ? V.avgs[i] : V.avg, costOut = V.avgs ? (avg == null ? null : avg / (V.eff || 1)) : V.costOut;
+    // Akku-Inhalt: in der Vergangenheit der Wert von damals, ab jetzt der von jetzt
+    let paid = V.stock ? V.stock.avg : null;
+    if (V.stock && i < V.nowIndex) { const end = st + V.step / 1000, l = V.stock.line.filter((x) => x[0] <= end); paid = l.length ? l[l.length - 1][1] : null; }
+    const avg = paid !== null ? paid : V.avgs ? V.avgs[i] : V.avg, costOut = avg == null ? null : avg / (V.eff || 1);
     if (costOut !== null && V.p[i] != null) {
       const m = V.p[i] - costOut, pct = (x) => `${Math.round(x * 100)} %`;
       h += `<div class="s"></div>` + row(t.cost, this._fmtP(costOut, V.unit));
-      h += `<div class="n">${V.eff ? t.cost_eff(this._fmtP(avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(avg, V.unit))}${V.fill ? ` · ${t.cost_fill}` : ""}</div>`;
+      h += `<div class="n">${paid !== null ? t.cost_stock(this._fmtP(paid, V.unit), V.eff ? pct(V.eff) : null) : V.eff ? t.cost_eff(this._fmtP(avg, V.unit), pct(V.eff)) : t.cost_no_eff(this._fmtP(avg, V.unit))}${paid === null && V.fill ? ` · ${t.cost_fill}` : ""}</div>`;
       h += `<div class="r hl"><i title="${t.margin_now_title}">${t.margin_now}</i><b style="color:${m >= 0 ? T.cls.l : T.cls.p}">${this._fmtSigned(m, V.unit)}</b></div>`;
     }
     const act = this._cfg.show_history ? this._act : null;
@@ -1503,8 +1657,7 @@ class SmartflowPreisampelCard extends HTMLElement {
         if (has(b2.discharge)) put(b2.discharge, "d:b2", e5(b2.discharge, 1));
         keys.push({ key: "b2", name: b2.name, b2: true });
       }
-      // Aufteilung je 5 Minuten: Haus = Bezug + PV + Entladen − Laden − Einspeisung.
-      // PV deckt zuerst das Haus, PV-Überschuss lädt die Akkus, was dann noch geladen wird, kam aus dem Netz.
+      // Aufteilung je 5 Minuten, siehe paSplit()
       const tot = { imp: 0, pv: 0, house: 0 }, per = {};
       keys.forEach((k) => { per[k.key] = { ch: 0, dis: 0, grid: 0 }; });
       res.gridRows = [];
@@ -1513,9 +1666,7 @@ class SmartflowPreisampelCard extends HTMLElement {
         const imp = src.grid_import ? o.imp || 0 : Math.max(0, net), exp = src.grid_import || !src.grid_signed ? 0 : Math.max(0, -net), pv = o.pv || 0;
         let ch = 0, dis = 0;
         for (const k of keys) { const c = o["c:" + k.key] || 0, d = o["d:" + k.key] || 0; per[k.key].ch += c; per[k.key].dis += d; ch += c; dis += d; }
-        const house = Math.max(0, imp + pv + dis - ch - exp);
-        const pvToBat = Math.min(ch, Math.max(0, pv - house));
-        const gridToBat = Math.min(imp, Math.max(0, ch - pvToBat));
+        const { gridToBat } = paSplit(imp, exp, pv, ch, dis);
         if (ch > 0) for (const k of keys) per[k.key].grid += gridToBat * (o["c:" + k.key] || 0) / ch;
         tot.imp += imp; tot.pv += pv; tot.house += imp - gridToBat;
         if (hasGrid) res.gridRows.push({ t, v: imp });

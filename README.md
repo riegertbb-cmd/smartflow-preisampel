@@ -34,6 +34,21 @@ Ein Tipp auf einen Netzbezug-Balken zeigt, wohin der Strom dieser Stunde ging:
 
 Die Bilder zeigen Beispieldaten mit zwei Akkus. Die Farbwelt wählst du im Karten-Editor.
 
+## Neu in 2.4
+
+- **Zweite blaue Linie, gestrichelt:** der Preis des Stroms im Akku **inklusive Ladeverlusten**. Liegt der Strompreis
+  darüber, lohnt sich Entladen (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku))
+
+## Neu in 2.3
+
+- **Was hat der Strom im Akku gekostet?** Eine **blaue Linie** im Diagramm zeigt, was eine kWh gekostet hat, die gerade im
+  Akku steckt. Liegt der Strompreis darüber, ist der Strom aus dem Akku billiger als der aus dem Netz
+- **Lohnt sich Entladen?** Die Kopfzeile sagt es dazu, auch mit Ladeverlusten, z. B. „Strom im Akku: bezahlt 17,2 ct/kWh,
+  mit Ladeverlusten 21,2 ct/kWh · Entladen lohnt sich: +5,3 ct/kWh“
+- Beides ist eingeschaltet und lässt sich im Karten-Editor mit „Kosten des Stroms im Akku anzeigen“ abschalten
+  (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku))
+- Mindestversion ist jetzt Home Assistant 2024.11
+
 ## Neu in 2.1
 
 - **Nur noch öffentliche Entities:** Regler, Schwellen und Ladepreise liest die Preisampel aus den Entities von
@@ -65,6 +80,7 @@ Dann nimmt die Preisampel die Sensoren, die BSFAI für das Gerät anlegt.
 - **Preisstufen** als Farbflächen je 15-Minuten-Abschnitt: sehr billig · Talpreis · neutral · teuer · Peak · sehr teuer
 - **Schwellen** als Linien: Ladeschwelle (Tal), Entladeschwelle, Peak-Schwelle sowie die festen Sehr-billig- und Sehr-teuer-Schwellen.
   Ein Tipp auf einen Eintrag der Legende blendet ihn ein oder aus
+- **Strom im Akku** als blaue Linie: was eine kWh gekostet hat, die gerade im Akku steckt; gestrichelt inklusive Ladeverlusten
 - **Verlauf**: eine Leiste unter dem Diagramm zeigt, was BSFAI tatsächlich getan hat (lädt · entlädt · bereit)
 - **Zurückblättern**: mit ‹ › oben siehst du frühere Tage – Preise und die Schwellen, die BSFAI damals hatte, dazu Akku, Netzbezug und PV. So weit, wie Home Assistant den Verlauf aufhebt (normalerweise 10 Tage). Der Simulator gilt nur für heute.
 - **Ladestand, Netzbezug und PV** (siehe [Neu in 2.0](#neu-in-20))
@@ -94,7 +110,7 @@ Einzelne Verbraucher kennt die Preisampel nicht.
 
 ## Voraussetzungen
 
-- Home Assistant 2024.10 oder neuer
+- Home Assistant 2024.11 oder neuer
 - [Battery SmartFlow AI](https://github.com/PalmManiac/battery-smartflow-ai), eingerichtet und laufend
   (getestet mit 5.1.x und 5.2.x, zuletzt 5.2.6; mit 6.0 geprüft, auch mit Energie-Bereichen aus mehreren Sensoren)
 - Für Ladestand-, Netz- und PV-Kurven: die Sensoren sollten vom Recorder aufgezeichnet werden (Standard in Home Assistant)
@@ -151,6 +167,7 @@ extra_soc_name: Akku 2
 | `height` | `340` | Höhe des Diagramms in Pixel (250–900) |
 | `battery_name` | Name des Ladestand-Sensors | Name des Akkus, den BSFAI steuert – an der Linie und, wenn es einen zweiten Akku gibt, an der Verlaufsleiste |
 | `show_history` | `true` | Verlaufsleiste anzeigen (was BSFAI getan hat) |
+| `show_stored_cost` | `true` | Blaue Linien und Kopfzeile: was der Strom im Akku gekostet hat und ob sich Entladen lohnt (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku)) |
 | `show_simulator` | `true` | Simulator anzeigen |
 | `simulation_on` | `true` | Simulator beim Öffnen eingeschaltet |
 | `extra_soc` | – | Zusätzlicher Ladestand-Sensor, wird als eigene Linie gezeichnet |
@@ -186,7 +203,7 @@ Die Formeln sind denen von BSFAI nachgebaut. Für jeden Abschnitt rechnet die Pr
 
 ## Was bedeutet die Ersparnis?
 
-Oben in der Kopfzeile und im Tooltip steht die **Ersparnis**, zum Beispiel „Ersparnis +17,6 ct/kWh“:
+Oben in der Kopfzeile und im Tooltip steht die **Ersparnis**, zum Beispiel „Entladen lohnt sich: +17,6 ct/kWh“:
 
 > **Ersparnis = Netzpreis − was die kWh aus dem Akku gekostet hat**
 
@@ -200,7 +217,8 @@ die teuersten Stunden auf, wo sie am meisten spart. Entladen wird erst über der
 
 **Was die kWh aus dem Akku gekostet hat** („Akku-Strom kostet“ im Tooltip):
 
-- Grundlage ist der **Ø Akku-Ladepreis** aus dem Kostenbuch von BSFAI: alle Netzladungen zum jeweiligen Preis
+- Kennt die Preisampel die [Kosten des Stroms, der gerade im Akku steckt](#kosten-des-stroms-im-akku), rechnet sie damit.
+- Sonst ist die Grundlage der **Ø Akku-Ladepreis** aus dem Kostenbuch von BSFAI: alle Netzladungen zum jeweiligen Preis
   plus PV-Ladungen zum entgangenen Einspeisepreis, gemittelt über alle geladenen kWh seit Beginn.
 - **Ladeverluste kommen dazu.** Von jeder kWh, die in den Akku geht, kommt weniger wieder heraus. Die Preisampel
   teilt den Ladepreis deshalb durch den **gemessenen Wirkungsgrad**: kWh aus dem Akku ÷ kWh in den Akku, ebenfalls
@@ -208,9 +226,38 @@ die teuersten Stunden auf, wo sie am meisten spart. Entladen wird erst über der
 - Solange BSFAI noch weniger als 20 kWh geladen hat, ist dieses Verhältnis zu ungenau. Dann rechnet die Preisampel
   ohne Ladeverluste und sagt das im Tooltip dazu.
 
-Bitte beachten: Die Ersparnis ist eine **Durchschnittsbetrachtung**. Der Ladepreis ist ein Mittel über die ganze
+Bitte beachten: Mit dem Ø Akku-Ladepreis ist die Ersparnis eine **Durchschnittsbetrachtung**. Er ist ein Mittel über die ganze
 Laufzeit, nicht der Preis der Energie, die gerade im Akku steckt. Der Wirkungsgrad ist eine Näherung – was der Akku
 ins Netz statt ins Haus abgibt, zählt BSFAI nicht als Entladung.
+
+### Kosten des Stroms im Akku
+
+Die Preisampel rechnet mit dem Strom, der **jetzt** im Akku steckt, nicht mit dem Durchschnitt seit Beginn. Dieser Wert
+gilt für die Kopfzeile, den Tooltip, die Ersparnis im Simulator und „Optimieren“; die Schwellen rechnen weiter wie BSFAI.
+Wer das nicht möchte, schaltet im Karten-Editor **„Kosten des Stroms im Akku anzeigen“** aus. Dann gilt überall der
+Ø Akku-Ladepreis von BSFAI.
+
+Im Diagramm zeigt eine **blaue Linie**, was eine kWh gekostet hat, die jetzt im Akku steckt (ohne Ladeverluste). Liegt der
+Strompreis darüber, ist der Strom aus dem Akku billiger als der aus dem Netz.
+
+Die **gestrichelte blaue Linie** zeigt denselben Preis **inklusive Ladeverlusten**: Liegt der Strompreis über ihr, lohnt sich
+Entladen. Sie erscheint, sobald BSFAI genug gemessen hat, um den Wirkungsgrad zu kennen (ab 20 kWh geladener Energie).
+
+Ein Tipp auf „Strom im Akku“ oder „inkl. Ladeverlusten“ in der Legende blendet die Linie aus; ist der Akku leer, gibt es
+keine.
+
+Dafür spielt die Karte die letzten 5 Tage in 5-Minuten-Schritten nach:
+
+- Jede Ladung mischt ihren Preis in den Akku-Inhalt. Entladen macht den Inhalt kleiner, ändert aber den Preis je kWh nicht.
+  Ist der Akku auf dem minimalen Ladestand, beginnt die Rechnung neu.
+- **Netzstrom** zählt zum Preis beim Laden, **PV-Überschuss** zur entgangenen Einspeisevergütung, Strom aus einem
+  **zweiten Akku** zum Netzpreis in dem Moment.
+- **Entladen lohnt sich**, wenn der Preis jetzt höher ist als diese Kosten samt Ladeverlusten. BSFAI kann trotzdem warten,
+  wenn noch teurere Stunden kommen.
+
+Nötig sind Ladestand, Akkuleistung und der BSFAI-Sensor „Aktuell Bezugspreis“ im Verlauf von Home Assistant. Ist der Preis
+für mehr als 30 % des Inhalts unbekannt, fehlen die blauen Linien, und die Karte rechnet mit dem Ø Akku-Ladepreis.
+Wie die Aufteilung des Netzbezugs ist das eine Schätzung aus Messwerten.
 
 ### Ersparnis im Simulator – je kWh und insgesamt
 

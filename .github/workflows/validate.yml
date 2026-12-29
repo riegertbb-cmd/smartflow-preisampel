@@ -37,3 +37,4 @@ jobs:
       - run: python3 tests/test_profile.py
       - run: python3 tests/test_detect.py
       - run: python3 tests/test_thermal.py
+      - run: node tests/test_stock.mjs
