@@ -149,6 +149,8 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "feed_in": s.feed_in,
             "efficiency": reading.efficiency,
             "battery": reading.battery,
+            "cost_charge_price": reading.cost_charge_price,
+            "ai_mode": reading.ai_mode,
         })
         check = selftest(result, reading.live)
         self._remember(reading, raw, slots, result, check, now)
