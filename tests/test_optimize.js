@@ -29,7 +29,7 @@ function card({ mode = "automatic", margin = 10, eff = 0.88, fill = 0.243, avg =
   const c = Object.create(Card.prototype);
   Object.assign(c, {
     _sim: { on: true, discount: 15, markup: 35, margin, very_cheap: 0, very_expensive: 0 },
-    _state: () => ({ attributes: { ladder } }), _t: () => vm.runInContext("PA_TEXT.de", ctx), _loc: () => "de",
+    _cfg: {}, _state: () => ({ attributes: { ladder } }), _t: () => vm.runInContext("PA_TEXT.de", ctx), _loc: () => "de",
     _showValue() {}, _markDirty() {}, _update() {},
     shadowRoot: { querySelector: (q) => { const m = /data-key="(\w+)"/.exec(q); return m ? inputs[m[1]] : { classList: { remove() {} } }; } },
   });

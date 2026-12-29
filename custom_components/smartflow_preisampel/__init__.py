@@ -21,7 +21,7 @@ from .const import BSFAI_DOMAIN, CARD_FILENAME, CONF_BSFAI_ENTRY, CONF_PRICE_ENT
 from .coordinator import PreisampelCoordinator
 from .legacy import missing_from_2_1_0, settings_from_bsfai
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.NUMBER]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type PreisampelEntry = ConfigEntry[PreisampelCoordinator]
@@ -86,6 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PreisampelEntry) -> bool
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     # Vor dem ersten Abruf: auch bei gescheiterter Einrichtung wieder abmelden
     entry.async_on_unload(coordinator.detach)
+    await coordinator.auto.async_load()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     coordinator.follow_time()

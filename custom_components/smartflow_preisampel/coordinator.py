@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from . import bsfai
+from .auto import Auto
 from .const import CONF_BSFAI_ENTRY, DOMAIN
 from .ladder import fill_gaps, ladder, split_slots
 
@@ -56,6 +57,7 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.last_info: dict[str, Any] = {}
         self._last_notes: list[str] = []
         self._last_selftest: str | None = None
+        self.auto = Auto(hass, entry.entry_id, self)
 
     def note(self, level: int, message: str) -> None:
         """Ins HA-Protokoll schreiben und fuer die Diagnose merken."""
@@ -151,16 +153,20 @@ class PreisampelCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "battery": reading.battery,
             "cost_charge_price": reading.cost_charge_price,
             "ai_mode": reading.ai_mode,
+            # Erwarteter Hausverbrauch je Viertelstunde, sobald es ein Profil gibt
+            "load_w": self.auto.loads(slots, now),
         })
         check = selftest(result, reading.live)
         self._remember(reading, raw, slots, result, check, now)
-        return {
+        data = {
             "ladder": result,
             "entities": reading.entities,
             "bsfai_version": self.bsfai_version,
             "bsfai_entry_id": self.bsfai_entry_id,
             "selftest": check,
         }
+        self.auto.on_update(data, self.config, now)
+        return data
 
     def _bridge(self, err: bsfai.BsfaiNotRunning, now: datetime) -> dict[str, Any]:
         """BSFAI ist gerade nicht bereit, meist weil es sich nach einer

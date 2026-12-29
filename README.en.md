@@ -33,6 +33,21 @@ Tapping a grid import bar shows where that hour's electricity went:
 
 The pictures show sample data with two batteries. You choose the colour scheme in the card editor.
 
+## New in 2.4
+
+- **Second blue line, dashed:** the cost of the energy in the battery **including charging losses**. When the electricity
+  price is above it, discharging pays off (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery))
+
+## New in 2.3
+
+- **What did the energy in the battery cost?** A **blue line** in the chart shows what one kWh that is in the battery right
+  now has cost. When the electricity price is above it, energy from the battery is cheaper than from the grid
+- **Does discharging pay off?** The header tells you, including charging losses, e.g. “Energy in the battery: paid
+  17.2 ct/kWh, 21.2 ct/kWh incl. charging losses · Discharging pays off: +5.3 ct/kWh”
+- Both are switched on and can be switched off in the card editor with “Show the cost of the energy in the battery”
+  (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery))
+- The minimum version is now Home Assistant 2024.11
+
 ## New in 2.1
 
 - **Public entities only:** settings, thresholds and charge prices are read from Battery SmartFlow AI's entities,
@@ -64,6 +79,7 @@ the price traffic light then uses the sensors BSFAI creates for the device.
 - **Price levels** as coloured areas per 15-minute slot: very cheap · valley · neutral · expensive · peak · very expensive
 - **Thresholds** as lines: charge threshold (valley), discharge threshold, peak threshold and the fixed
   very-cheap and very-expensive thresholds. Tapping a legend entry shows or hides it
+- **Energy in the battery** as a blue line: what one kWh that is in the battery right now has cost; dashed including charging losses
 - **History**: a strip below the chart shows what BSFAI actually did (charging · discharging · idle)
 - **Previous days**: use ‹ › at the top to page back – prices and the thresholds BSFAI used back then, plus battery, grid import and PV. As far back as Home Assistant keeps its history (usually 10 days). The simulator only applies to today.
 - **State of charge, grid import and PV** (see [New in 2.0](#new-in-20))
@@ -93,7 +109,7 @@ The price traffic light does not know individual appliances.
 
 ## Requirements
 
-- Home Assistant 2024.10 or newer
+- Home Assistant 2024.11 or newer
 - [Battery SmartFlow AI](https://github.com/PalmManiac/battery-smartflow-ai), set up and running
   (tested with 5.1.x and 5.2.x, most recently 5.2.6; checked against 6.0, including energy scopes made of several sensors)
 - For the state of charge, grid and PV curves the sensors should be recorded by the recorder (Home Assistant default)
@@ -150,6 +166,7 @@ extra_soc_name: Battery 2
 | `height` | `340` | Chart height in pixels (250–900) |
 | `battery_name` | name of the state of charge sensor | Name of the battery BSFAI controls – on its line and, if there is a second battery, on the history strip |
 | `show_history` | `true` | Show the history strip (what BSFAI did) |
+| `show_stored_cost` | `true` | Blue lines and header: what the energy in the battery has cost and whether discharging pays off (see [Cost of the energy in the battery](#cost-of-the-energy-in-the-battery)) |
 | `show_simulator` | `true` | Show the simulator |
 | `simulation_on` | `true` | Simulator switched on when the card opens |
 | `extra_soc` | – | Additional state of charge sensor, drawn as its own line |
@@ -185,7 +202,7 @@ The formulas are re-implemented from BSFAI. For every slot the price traffic lig
 
 ## What does the saving mean?
 
-The card header and the tooltip show the **saving**, for example “Saving +17.6 ct/kWh”:
+The card header and the tooltip show the **saving**, for example “Discharging pays off: +17.6 ct/kWh”:
 
 > **Saving = grid price − what one kWh from the battery has cost**
 
@@ -199,7 +216,8 @@ expensive hours, where it saves the most. It only discharges above the discharge
 
 **What one kWh from the battery has cost** (“Battery energy costs” in the tooltip):
 
-- It is based on the **average battery charge price** from BSFAI's cost ledger: all grid charging at its price plus
+- If the price traffic light knows the [cost of the energy that is in the battery right now](#cost-of-the-energy-in-the-battery), it uses that.
+- Otherwise it is based on the **average battery charge price** from BSFAI's cost ledger: all grid charging at its price plus
   PV charging at the feed-in tariff you gave up, averaged over every kWh charged since the start.
 - **Charging losses come on top.** Less comes out of the battery than went in. The price traffic light therefore
   divides the charge price by the **measured efficiency**: kWh out of the battery ÷ kWh into the battery, also from
@@ -207,9 +225,37 @@ expensive hours, where it saves the most. It only discharges above the discharge
 - While BSFAI has charged less than 20 kWh in total, this ratio is too unreliable. The card then calculates without
   losses and says so in the tooltip.
 
-Please note: the saving is an **average view**. The charge price is averaged over the whole runtime, not the price of
+Please note: with the average charge price the saving is an **average view**. It is averaged over the whole runtime, not the price of
 the energy currently in the battery. The efficiency is an approximation – energy the battery exports to the grid
 instead of the house is not counted as discharge by BSFAI.
+
+### Cost of the energy in the battery
+
+The price traffic light uses the energy that is in the battery **right now**, not the average since the beginning. This value
+applies to the header, the tooltip, the saving in the simulator and “Optimise”; the thresholds are still calculated like
+BSFAI does. If you do not want this, switch off **“Show the cost of the energy in the battery”** in the card editor. BSFAI's
+average charge price is then used everywhere.
+
+In the chart a **blue line** shows what one kWh that is in the battery now has cost (without charging losses). When the
+electricity price is above it, energy from the battery is cheaper than from the grid.
+
+The **dashed blue line** shows the same cost **including charging losses**: when the electricity price is above it,
+discharging pays off. It appears once BSFAI has measured enough to know the efficiency (from 20 kWh of charged energy).
+
+Tap “Energy in battery” or “incl. charging losses” in the legend to hide a line; when the battery is empty there is none.
+
+To do so, the card replays the last 5 days in 5-minute steps:
+
+- Every charge mixes its price into the battery content. Discharging reduces the content but does not change the price per
+  kWh. When the battery reaches its minimum state of charge, the calculation starts afresh.
+- **Grid energy** counts at the price when it was charged, **PV surplus** at the feed-in tariff you gave up, energy from a
+  **second battery** at the grid price at that moment.
+- **Discharging pays off** when the current price is higher than this cost including charging losses. BSFAI may still wait
+  if more expensive hours are coming.
+
+This needs the state of charge, the battery power and the BSFAI sensor for the current grid price in the Home Assistant
+history. If the price is unknown for more than 30 % of the content, there are no blue lines and the card uses the average
+charge price. Like the split of the grid import, this is an estimate based on measurements.
 
 ### Saving in the simulator – per kWh and in total
 
@@ -267,6 +313,131 @@ you move it (e.g. “20 % · 3.8 ct/kWh”). BSFAI uses the profit margin in two
 - The profit margin makes up 30 % of the discharge threshold, the other 70 % come from the market (82 % of the peak
   threshold). With a cheaply charged battery the setting therefore moves the discharge threshold only a little; it
   matters on days when electricity prices are close to the battery cost.
+
+## Auto-optimisation, load profile and large consumers
+
+The Preisampel also runs “Optimise” by itself as soon as prices for the next day arrive, and shows the suggestion
+below the button. The “Preisampel” device has switches for this – all of them are **off** at first:
+
+| Switch | On means |
+|---|---|
+| Maintain valley discount / peak markup automatically | The suggestion is applied to BSFAI |
+| Maintain profit margin automatically | The margin follows the loss compensation (1 ÷ efficiency − 1), never below your own value |
+| Maintain base load automatically | BSFAI's forecast base load follows the measured consumption |
+| Away (holiday) | The consumption of an empty house applies |
+
+Off means suggestion only. On means applying, but only after **14 days** of observation. There are brakes as well:
+a **minimum gain** (below it discount and markup stay as they are), a **largest step per run** (default 5
+percentage points), fixed limits (discount 5–40 %, markup 10–80 %) and a pause of 7 days when you change a setting
+by hand. Every change is listed in the log of the “Auto-optimisation” sensor. Nothing happens with a fixed price.
+
+### Load profile
+
+Without further input the saving estimate uses BSFAI's fixed base load. If you enter the **house consumption**
+under **Reconfigure**, the Preisampel learns the usual consumption per weekday and hour (median) from the long-term
+statistics of the last six weeks. At first a coarse profile for workdays and weekends applies; the more days a
+weekday has, the more its own profile counts – fully from six days on. Public holidays (country and state
+selectable) as well as Christmas Eve and New Year's Eve count like Sundays.
+
+- **House consumption:** either one sensor that measures the consumption of the house, or several whose sum gives
+  it, e.g. grid power (import +, export −) **and** battery output. The first sensor is the main measurement. If
+  another one has no history for an hour – for instance because the battery did not exist yet – it counts as 0.
+- **Large consumers:** everything that is part of the house consumption but not of the usual consumption and should
+  not be supplied from the battery: wallbox (or several), pool pump, also the charging power of the battery itself.
+  They are subtracted. **Heat pump and air conditioning do not belong here**: in winter or summer they are normal
+  consumption that the battery supplies as well. If your house consumption sensor does not include the wallbox at all, it does **not**
+  belong here.
+- Pick **only the total** per device, not the phases or a split per vehicle as well – otherwise it is subtracted
+  twice.
+- During first setup detected wallboxes (go-e, Easee, Wallbox, openWB, evcc, KEBA, Zaptec and others) are
+  preselected. If the assignment is not unambiguous, the field stays empty.
+- The sensors need long-term statistics (power in W or kW, `state_class: measurement`). A newly created sensor has
+  no history yet; the profile then only builds up over time, until then BSFAI's base load applies.
+
+Example: grid meter `sensor.grid_power` and battery `sensor.battery_ac_output` as house consumption,
+`sensor.wallbox_total_power` and `sensor.battery_ac_input` as large consumers.
+
+### Wallbox without a meter: estimate via the car
+
+If your wallbox does not measure power but the car does, you can enter the **charging power of the car** as a
+fallback (field “Fallback without a wallbox meter”, several cars are possible) together with the **charging
+loss** in percent (default 12 %, applies to all cars entered).
+
+- **When you need it:** only if there is no power sensor for the wallbox. If the wallbox has a meter, always use
+  that – it measures what is really drawn from the grid. **Never enter both**, otherwise it is subtracted twice.
+- **Calculation:** more is drawn from the grid than reaches the battery. **Charging power ÷ (1 − loss)** is
+  subtracted. Example: the car reports 6.6 kW, the loss is 12 % → 6.6 ÷ 0.88 = **7.5 kW** are subtracted. You can
+  determine the loss yourself: (kWh measured by wallbox or meter − kWh that reached the car) ÷ measured kWh,
+  averaged over a few charging sessions.
+- **At home only:** long-term statistics do not know where the car is. The Preisampel therefore subtracts the
+  charging only in hours in which the house measurement shows at least 80 % of that power. If the car charges at a
+  public charger, the house consumption stays unchanged.
+- **Why it is less accurate:** the car's cloud reports late and in steps (often several minutes apart); the loss is
+  not fixed but rises at low charging power and in the cold; if the car charges elsewhere while the house happens
+  to consume just as much, it is subtracted wrongly. Because the profile uses the median over many days, single
+  hours like that hardly matter.
+
+### Heat pump and air conditioning: consumption by outdoor temperature
+
+> **Not yet proven in everyday use.** So far this part has only been tested with artificial data, not on a real
+> installation. Without a device entered it changes nothing.
+
+On a cold day a heat pump needs many times what it needs on a mild one – a profile by weekday and time of day does
+not capture that. If you enter the **power of heat pump and/or air conditioning** (several devices are possible)
+and a sensor for the **outdoor temperature**, the Preisampel works like this:
+
+1. It removes these devices from the load profile.
+2. From the history it learns the usual consumption of the devices per temperature step (2 °C wide, median). No
+   fixed heating or cooling limit is needed: below the heating limit the learned consumption rises with the cold,
+   above the cooling limit with the heat, in between the standby power remains.
+3. For the estimate, the consumption matching the **forecast temperature** is added per hour. The forecast comes
+   from the chosen weather entity; without it the current outdoor temperature applies to all hours.
+
+- The devices do **not** belong to the large consumers as well – they are normal consumption that the battery
+  supplies too.
+- The model only exists from 72 hours of history in at least three temperature steps. Until then everything stays
+  with the normal profile, which simply includes the devices.
+- For temperatures never seen in the history the trend at the edge is continued cautiously (at most 1.5 times the
+  largest learned value). After the first cold spell of the season the estimate is therefore worse than later.
+- Time-of-day effects of the devices (night setback, hot water at fixed times, blocking times) are not modelled.
+- The devices must be included in the house consumption you entered – otherwise something would be subtracted
+  that is not in there.
+- Temperatures in degrees Celsius.
+
+### Absence
+
+Under **Who can be at home** you choose persons, trackers or switches. If everyone is away for more than 24 hours –
+or the “Away (holiday)” switch is on – those days stay out of the normal profile, and the estimate uses the
+consumption of an empty house (estimated from the night hours at first).
+
+### Switches in the card
+
+In the card's simulator, below the buttons, there is a box “Automatic upkeep”. For valley discount, peak markup,
+profit margin and base load it shows the current value, the suggestion and an “Auto” switch each, plus the switch
+“Away (holiday)”. Below each value you see what applies: suggestion only, from when the traffic light
+applies it itself, paused after a change by hand, or when it was last changed.
+
+The suggestion for discount, markup and margin always fits the current prices and can be used at once. The 14 days of
+observation are only a waiting period before the traffic light changes anything itself; they do not enter the calculation.
+“Collecting data” appears only for the base load while there is no consumption profile yet.
+
+If a suggestion differs from the value in BSFAI, the button “Copy to simulation” appears. It puts the suggestions for
+discount, markup and margin into the sliders and changes nothing else. They reach BSFAI like any simulation only with
+“Apply to BSFAI”. Taking over exactly the suggestion this way causes no pause, and for the margin no new lower limit.
+The base load has no slider: set it with its “Auto” switch or at the regulator in BSFAI.
+
+The base load follows the day: the suggestion is the median of the profile for that weekday, public holidays count as
+Sundays. It is taken over the daylight hours, because BSFAI only subtracts the base load from the PV forecast. The
+“Base load” row names the day it was calculated for. With “Auto” on, the traffic light changes the value once a day,
+around 3 a.m. and not during an expensive phase, because BSFAI reloads after every change. The change between workday,
+weekend and holiday applies at once in full. Only the speed at which the value of one day profile may change is
+limited: at most 10 % compared with the last such day.
+
+Important: the sliders above belong to the simulation and only take effect with “Apply to BSFAI”. The switches in the
+box take effect at once: when switched on, the traffic light recalculates right away and applies that one value if
+14 days have been observed and the other limits allow it (at most one step per value and price horizon). Otherwise
+the line names the reason. They are the same switches as on the traffic light's device page. Minimum gain and largest
+step per run are still set there. To hide the box, switch it off in the card settings (in YAML `show_auto: false`).
 
 ## Please note
 

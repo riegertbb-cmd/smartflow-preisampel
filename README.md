@@ -34,6 +34,21 @@ Ein Tipp auf einen Netzbezug-Balken zeigt, wohin der Strom dieser Stunde ging:
 
 Die Bilder zeigen Beispieldaten mit zwei Akkus. Die Farbwelt wählst du im Karten-Editor.
 
+## Neu in 2.4
+
+- **Zweite blaue Linie, gestrichelt:** der Preis des Stroms im Akku **inklusive Ladeverlusten**. Liegt der Strompreis
+  darüber, lohnt sich Entladen (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku))
+
+## Neu in 2.3
+
+- **Was hat der Strom im Akku gekostet?** Eine **blaue Linie** im Diagramm zeigt, was eine kWh gekostet hat, die gerade im
+  Akku steckt. Liegt der Strompreis darüber, ist der Strom aus dem Akku billiger als der aus dem Netz
+- **Lohnt sich Entladen?** Die Kopfzeile sagt es dazu, auch mit Ladeverlusten, z. B. „Strom im Akku: bezahlt 17,2 ct/kWh,
+  mit Ladeverlusten 21,2 ct/kWh · Entladen lohnt sich: +5,3 ct/kWh“
+- Beides ist eingeschaltet und lässt sich im Karten-Editor mit „Kosten des Stroms im Akku anzeigen“ abschalten
+  (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku))
+- Mindestversion ist jetzt Home Assistant 2024.11
+
 ## Neu in 2.1
 
 - **Nur noch öffentliche Entities:** Regler, Schwellen und Ladepreise liest die Preisampel aus den Entities von
@@ -65,6 +80,7 @@ Dann nimmt die Preisampel die Sensoren, die BSFAI für das Gerät anlegt.
 - **Preisstufen** als Farbflächen je 15-Minuten-Abschnitt: sehr billig · Talpreis · neutral · teuer · Peak · sehr teuer
 - **Schwellen** als Linien: Ladeschwelle (Tal), Entladeschwelle, Peak-Schwelle sowie die festen Sehr-billig- und Sehr-teuer-Schwellen.
   Ein Tipp auf einen Eintrag der Legende blendet ihn ein oder aus
+- **Strom im Akku** als blaue Linie: was eine kWh gekostet hat, die gerade im Akku steckt; gestrichelt inklusive Ladeverlusten
 - **Verlauf**: eine Leiste unter dem Diagramm zeigt, was BSFAI tatsächlich getan hat (lädt · entlädt · bereit)
 - **Zurückblättern**: mit ‹ › oben siehst du frühere Tage – Preise und die Schwellen, die BSFAI damals hatte, dazu Akku, Netzbezug und PV. So weit, wie Home Assistant den Verlauf aufhebt (normalerweise 10 Tage). Der Simulator gilt nur für heute.
 - **Ladestand, Netzbezug und PV** (siehe [Neu in 2.0](#neu-in-20))
@@ -94,7 +110,7 @@ Einzelne Verbraucher kennt die Preisampel nicht.
 
 ## Voraussetzungen
 
-- Home Assistant 2024.10 oder neuer
+- Home Assistant 2024.11 oder neuer
 - [Battery SmartFlow AI](https://github.com/PalmManiac/battery-smartflow-ai), eingerichtet und laufend
   (getestet mit 5.1.x und 5.2.x, zuletzt 5.2.6; mit 6.0 geprüft, auch mit Energie-Bereichen aus mehreren Sensoren)
 - Für Ladestand-, Netz- und PV-Kurven: die Sensoren sollten vom Recorder aufgezeichnet werden (Standard in Home Assistant)
@@ -151,6 +167,7 @@ extra_soc_name: Akku 2
 | `height` | `340` | Höhe des Diagramms in Pixel (250–900) |
 | `battery_name` | Name des Ladestand-Sensors | Name des Akkus, den BSFAI steuert – an der Linie und, wenn es einen zweiten Akku gibt, an der Verlaufsleiste |
 | `show_history` | `true` | Verlaufsleiste anzeigen (was BSFAI getan hat) |
+| `show_stored_cost` | `true` | Blaue Linien und Kopfzeile: was der Strom im Akku gekostet hat und ob sich Entladen lohnt (siehe [Kosten des Stroms im Akku](#kosten-des-stroms-im-akku)) |
 | `show_simulator` | `true` | Simulator anzeigen |
 | `simulation_on` | `true` | Simulator beim Öffnen eingeschaltet |
 | `extra_soc` | – | Zusätzlicher Ladestand-Sensor, wird als eigene Linie gezeichnet |
@@ -186,7 +203,7 @@ Die Formeln sind denen von BSFAI nachgebaut. Für jeden Abschnitt rechnet die Pr
 
 ## Was bedeutet die Ersparnis?
 
-Oben in der Kopfzeile und im Tooltip steht die **Ersparnis**, zum Beispiel „Ersparnis +17,6 ct/kWh“:
+Oben in der Kopfzeile und im Tooltip steht die **Ersparnis**, zum Beispiel „Entladen lohnt sich: +17,6 ct/kWh“:
 
 > **Ersparnis = Netzpreis − was die kWh aus dem Akku gekostet hat**
 
@@ -200,7 +217,8 @@ die teuersten Stunden auf, wo sie am meisten spart. Entladen wird erst über der
 
 **Was die kWh aus dem Akku gekostet hat** („Akku-Strom kostet“ im Tooltip):
 
-- Grundlage ist der **Ø Akku-Ladepreis** aus dem Kostenbuch von BSFAI: alle Netzladungen zum jeweiligen Preis
+- Kennt die Preisampel die [Kosten des Stroms, der gerade im Akku steckt](#kosten-des-stroms-im-akku), rechnet sie damit.
+- Sonst ist die Grundlage der **Ø Akku-Ladepreis** aus dem Kostenbuch von BSFAI: alle Netzladungen zum jeweiligen Preis
   plus PV-Ladungen zum entgangenen Einspeisepreis, gemittelt über alle geladenen kWh seit Beginn.
 - **Ladeverluste kommen dazu.** Von jeder kWh, die in den Akku geht, kommt weniger wieder heraus. Die Preisampel
   teilt den Ladepreis deshalb durch den **gemessenen Wirkungsgrad**: kWh aus dem Akku ÷ kWh in den Akku, ebenfalls
@@ -208,9 +226,38 @@ die teuersten Stunden auf, wo sie am meisten spart. Entladen wird erst über der
 - Solange BSFAI noch weniger als 20 kWh geladen hat, ist dieses Verhältnis zu ungenau. Dann rechnet die Preisampel
   ohne Ladeverluste und sagt das im Tooltip dazu.
 
-Bitte beachten: Die Ersparnis ist eine **Durchschnittsbetrachtung**. Der Ladepreis ist ein Mittel über die ganze
+Bitte beachten: Mit dem Ø Akku-Ladepreis ist die Ersparnis eine **Durchschnittsbetrachtung**. Er ist ein Mittel über die ganze
 Laufzeit, nicht der Preis der Energie, die gerade im Akku steckt. Der Wirkungsgrad ist eine Näherung – was der Akku
 ins Netz statt ins Haus abgibt, zählt BSFAI nicht als Entladung.
+
+### Kosten des Stroms im Akku
+
+Die Preisampel rechnet mit dem Strom, der **jetzt** im Akku steckt, nicht mit dem Durchschnitt seit Beginn. Dieser Wert
+gilt für die Kopfzeile, den Tooltip, die Ersparnis im Simulator und „Optimieren“; die Schwellen rechnen weiter wie BSFAI.
+Wer das nicht möchte, schaltet im Karten-Editor **„Kosten des Stroms im Akku anzeigen“** aus. Dann gilt überall der
+Ø Akku-Ladepreis von BSFAI.
+
+Im Diagramm zeigt eine **blaue Linie**, was eine kWh gekostet hat, die jetzt im Akku steckt (ohne Ladeverluste). Liegt der
+Strompreis darüber, ist der Strom aus dem Akku billiger als der aus dem Netz.
+
+Die **gestrichelte blaue Linie** zeigt denselben Preis **inklusive Ladeverlusten**: Liegt der Strompreis über ihr, lohnt sich
+Entladen. Sie erscheint, sobald BSFAI genug gemessen hat, um den Wirkungsgrad zu kennen (ab 20 kWh geladener Energie).
+
+Ein Tipp auf „Strom im Akku“ oder „inkl. Ladeverlusten“ in der Legende blendet die Linie aus; ist der Akku leer, gibt es
+keine.
+
+Dafür spielt die Karte die letzten 5 Tage in 5-Minuten-Schritten nach:
+
+- Jede Ladung mischt ihren Preis in den Akku-Inhalt. Entladen macht den Inhalt kleiner, ändert aber den Preis je kWh nicht.
+  Ist der Akku auf dem minimalen Ladestand, beginnt die Rechnung neu.
+- **Netzstrom** zählt zum Preis beim Laden, **PV-Überschuss** zur entgangenen Einspeisevergütung, Strom aus einem
+  **zweiten Akku** zum Netzpreis in dem Moment.
+- **Entladen lohnt sich**, wenn der Preis jetzt höher ist als diese Kosten samt Ladeverlusten. BSFAI kann trotzdem warten,
+  wenn noch teurere Stunden kommen.
+
+Nötig sind Ladestand, Akkuleistung und der BSFAI-Sensor „Aktuell Bezugspreis“ im Verlauf von Home Assistant. Ist der Preis
+für mehr als 30 % des Inhalts unbekannt, fehlen die blauen Linien, und die Karte rechnet mit dem Ø Akku-Ladepreis.
+Wie die Aufteilung des Netzbezugs ist das eine Schätzung aus Messwerten.
 
 ### Ersparnis im Simulator – je kWh und insgesamt
 
@@ -270,6 +317,136 @@ mitläuft (z. B. „20 % · 3,8 ct/kWh“). BSFAI nutzt die Gewinnmarge an zwei 
 - Die Gewinnmarge geht zu 30 % in die Entladeschwelle ein, die übrigen 70 % kommen vom Markt (82 % der
   Peak-Schwelle). Bei günstig geladenem Akku verschiebt der Regler die Entladeschwelle deshalb nur wenig; wichtig
   wird er an Tagen, an denen die Strompreise nah an den Akku-Kosten liegen.
+
+## Autooptimierung, Verbrauchsprofil und Großverbraucher
+
+Die Preisampel rechnet „Optimieren“ auch selbst, sobald neue Preise für den nächsten Tag da sind, und zeigt den
+Vorschlag unter dem Knopf an. Am Gerät „Preisampel“ gibt es dafür Schalter – alle sind anfangs **aus**:
+
+| Schalter | An bedeutet |
+|---|---|
+| Tal-Abschlag / Peak-Aufschlag automatisch pflegen | Der Vorschlag wird in BSFAI übernommen |
+| Gewinnmarge automatisch pflegen | Die Marge folgt dem Verlustausgleich (1 ÷ Wirkungsgrad − 1), nie unter deinen eigenen Wert |
+| Grundlast automatisch pflegen | BSFAIs „Prognose-Grundlast“ folgt dem gemessenen Verbrauch |
+| Abwesend (Urlaub) | Es gilt der Verbrauch eines leeren Hauses |
+
+Aus heißt: nur Vorschlag. An heißt: Übernahme, aber erst nach **14 Tagen** Beobachtung. Dazu kommen Bremsen:
+ein **Mindestgewinn** (darunter bleiben Abschlag und Aufschlag, wie sie sind), ein **größter Schritt je Lauf**
+(Standard 5 Prozentpunkte), feste Grenzen (Abschlag 5–40 %, Aufschlag 10–80 %) und eine Pause von 7 Tagen, wenn du
+einen Regler von Hand änderst. Jede Änderung steht im Protokoll des Sensors „Autooptimierung“. Bei einem festen
+Strompreis passiert nichts.
+
+### Verbrauchsprofil
+
+Die Ersparnis-Schätzung rechnet ohne weitere Angaben mit BSFAIs fester Grundlast. Trägst du unter
+**Neu konfigurieren** den **Hausverbrauch** ein, lernt die Preisampel aus der Langzeitstatistik der letzten sechs
+Wochen den üblichen Verbrauch je Wochentag und Stunde (Median). Anfangs gilt ein grobes Profil für Werktag und
+Wochenende; je mehr Tage ein Wochentag hat, desto mehr zählt sein eigenes Profil – ab sechs Tagen ganz. Feiertage
+(Land und Bundesland wählbar) sowie Heiligabend und Silvester zählen wie Sonntage.
+
+- **Hausverbrauch:** entweder ein Sensor, der den Verbrauch des Hauses misst, oder mehrere, deren Summe ihn ergibt,
+  z. B. Netzleistung (Bezug +, Einspeisung −) **und** Akku-Ausgang. Der erste Sensor ist die Hauptmessung. Fehlt
+  einem weiteren für eine Stunde der Verlauf – etwa weil es den Akku damals noch nicht gab –, zählt er als 0.
+- **Großverbraucher:** alles, was im Hausverbrauch steckt, aber nicht zum üblichen Verbrauch gehört und nicht aus
+  dem Akku versorgt werden soll: Wallbox (auch mehrere), Poolpumpe, auch die Ladeleistung des Akkus selbst. Sie
+  werden abgezogen. **Wärmepumpe und Klimaanlage gehören nicht hierher**: Sie sind im Winter bzw. Sommer normaler
+  Verbrauch, den der Akku mitversorgt. Misst dein Hausverbrauchs-Sensor die Wallbox gar nicht mit, gehört sie **nicht** hinein.
+- Je Gerät **nur den Gesamtwert** wählen, nicht zusätzlich die Phasen oder eine Aufteilung je Fahrzeug – sonst
+  wird doppelt abgezogen.
+- Bei der Ersteinrichtung sind erkannte Wallboxen (go-e, Easee, Wallbox, openWB, evcc, KEBA, Zaptec u. a.)
+  vorausgewählt. Ist die Zuordnung nicht eindeutig, bleibt das Feld leer.
+- Die Sensoren brauchen eine Langzeitstatistik (Leistung in W oder kW, `state_class: measurement`). Ein neu
+  angelegter Sensor hat noch keinen Verlauf; das Profil entsteht dann erst mit der Zeit, bis dahin gilt die
+  Grundlast aus BSFAI.
+
+Beispiel: Netzzähler `sensor.netz_leistung` und Akku `sensor.akku_ac_ausgang` als Hausverbrauch,
+`sensor.wallbox_gesamtleistung` und `sensor.akku_ac_eingang` als Großverbraucher.
+
+### Wallbox ohne Zähler: Schätzung über das Auto
+
+Misst deine Wallbox keine Leistung, das Auto aber schon, kannst du hilfsweise die **Ladeleistung des Autos**
+eintragen (Feld „Notlösung ohne Wallbox-Zähler“, auch mehrere Autos), dazu den **Ladeverlust** in Prozent
+(vorbelegt 12 %, gilt für alle eingetragenen Autos).
+
+- **Wann du das brauchst:** nur, wenn es für die Wallbox keinen Leistungssensor gibt. Hat die Wallbox einen Zähler,
+  nimm immer diesen – er misst, was wirklich aus dem Netz kommt. **Nie beides eintragen**, sonst wird doppelt
+  abgezogen.
+- **Rechnung:** Aus dem Netz kommt mehr, als im Akku ankommt. Abgezogen wird **Ladeleistung ÷ (1 − Verlust)**.
+  Beispiel: Das Auto meldet 6,6 kW, der Verlust ist 12 % → 6,6 ÷ 0,88 = **7,5 kW** werden abgezogen. Den Verlust
+  kannst du selbst bestimmen: (von der Wallbox oder dem Zähler gemessene kWh − im Auto angekommene kWh) ÷ gemessene
+  kWh, über einige Ladungen gemittelt.
+- **Nur zu Hause:** Die Langzeitstatistik kennt den Standort des Autos nicht. Die Preisampel zieht die Ladung
+  deshalb nur in Stunden ab, in denen die Hausmessung mindestens 80 % dieser Leistung auch zeigt. Lädt das Auto an
+  einer fremden Säule, bleibt der Hausverbrauch unverändert.
+- **Warum es ungenauer ist:** Die Cloud des Autos meldet verspätet und in Stufen (oft im Abstand mehrerer Minuten);
+  der Verlust ist nicht fest, sondern steigt bei kleiner Ladeleistung und Kälte; lädt das Auto unterwegs, während zu
+  Hause zufällig ebenso viel verbraucht wird, wird fälschlich abgezogen. Weil das Profil mit dem Median über viele
+  Tage rechnet, fallen einzelne solche Stunden kaum ins Gewicht.
+
+### Wärmepumpe und Klimaanlage: Verbrauch nach Außentemperatur
+
+> **Noch nicht im Alltag erprobt.** Dieser Teil ist bisher nur mit künstlichen Daten geprüft, nicht an einer echten
+> Anlage. Ohne eingetragenes Gerät ändert er nichts.
+
+Eine Wärmepumpe braucht an einem kalten Tag ein Vielfaches von dem, was sie an einem milden braucht – ein Profil
+nach Wochentag und Uhrzeit trifft das nicht. Trägst du die **Leistung von Wärmepumpe und/oder Klimaanlage** ein
+(auch mehrere Geräte) und dazu einen Sensor für die **Außentemperatur**, rechnet die Preisampel so:
+
+1. Sie nimmt diese Geräte aus dem Verbrauchsprofil heraus.
+2. Aus dem Verlauf lernt sie je Temperaturstufe (2 °C breit) den üblichen Verbrauch der Geräte (Median). Eine feste
+   Heiz- oder Kühlgrenze braucht es nicht: Unter der Heizgrenze steigt der gelernte Verbrauch mit der Kälte, über
+   der Kühlgrenze mit der Hitze, dazwischen bleibt die Bereitschaftsleistung.
+3. Für die Schätzung kommt je Stunde der Verbrauch dazu, der zur **vorhergesagten Temperatur** passt. Die Vorhersage
+   liefert die gewählte Wetter-Entity; ohne sie gilt für alle Stunden die aktuelle Außentemperatur.
+
+- Die Geräte gehören **nicht** zusätzlich zu den Großverbrauchern – sie sind normaler Verbrauch, den der Akku
+  mitversorgt.
+- Das Modell entsteht erst ab 72 Stunden Verlauf in mindestens drei Temperaturstufen. Bis dahin bleibt alles beim
+  normalen Profil, in dem die Geräte einfach enthalten sind.
+- Für Temperaturen, die im Verlauf noch nie vorkamen, wird der Trend am Rand vorsichtig fortgesetzt (höchstens das
+  1,5-Fache des größten gelernten Werts). Nach dem ersten Kälteeinbruch der Saison ist die Schätzung deshalb
+  schlechter als später.
+- Tageszeit-Effekte der Geräte (Nachtabsenkung, Warmwasser zu festen Zeiten, Sperrzeiten) bildet das Modell nicht ab.
+- Die Geräte müssen im eingetragenen Hausverbrauch mitgemessen sein – sonst würde etwas abgezogen, das gar nicht
+  enthalten ist.
+- Temperaturen in Grad Celsius.
+
+### Abwesenheit
+
+Unter **Wer zu Hause sein kann** wählst du Personen, Tracker oder Schalter. Sind alle länger als 24 Stunden weg –
+oder ist der Schalter „Abwesend (Urlaub)“ an –, zählen diese Tage nicht ins normale Profil, und die Schätzung
+rechnet mit dem Verbrauch eines leeren Hauses (anfangs aus den Nachtstunden geschätzt).
+
+### Schalter in der Karte
+
+Im Simulator der Karte steht unter den Knöpfen der Kasten „Automatische Pflege“. Er zeigt für Talpreis-Abschlag,
+Peakpreis-Aufschlag, Gewinnmarge und Grundlast den jetzigen Wert, den Vorschlag und je einen Schalter „Auto“, dazu
+den Schalter „Abwesend (Urlaub)“. Darunter steht je Wert, was gerade gilt: nur Vorschlag, ab wann die Preisampel
+selbst übernimmt, pausiert nach einer Änderung von Hand, oder wann zuletzt geändert wurde.
+
+Der Vorschlag für Abschlag, Aufschlag und Marge gilt immer für die aktuellen Preise und ist sofort brauchbar. Die 14 Tage
+Beobachtung sind nur eine Wartezeit, bevor die Preisampel selbst etwas ändert; in die Rechnung gehen sie nicht ein.
+„Sammelt Daten“ steht nur bei der Grundlast, solange es noch kein Verbrauchsprofil gibt.
+
+Weicht ein Vorschlag vom Wert in BSFAI ab, erscheint der Knopf „In Simulation übernehmen“. Er setzt die Vorschläge für
+Abschlag, Aufschlag und Marge in die Schieber und ändert sonst nichts. In BSFAI kommen sie wie jede Simulation erst mit
+„In BSFAI übernehmen“. Wer so genau den Vorschlag übernimmt, löst keine Pause aus, und bei der Marge entsteht keine neue
+Untergrenze. Die Grundlast hat keinen Schieber: Sie stellst du über den Schalter „Auto“ oder am Regler in BSFAI.
+
+Die Grundlast richtet sich nach dem Tag: Vorgeschlagen wird der Median des Profils für den jeweiligen Wochentag,
+Feiertage zählen wie Sonntage. Gerechnet wird über die Stunden mit Tageslicht, weil BSFAI die Grundlast nur von der
+PV-Vorhersage abzieht. Die Zeile „Grundlast“ nennt den Tag, für den gerechnet ist, etwa „gerechnet für Freitag (Feiertag,
+zählt wie Sonntag), Tagstunden 8–17 Uhr“. Mit Schalter „Auto“ stellt die Preisampel den Wert einmal je Tag um, gegen
+3 Uhr nachts und nicht während einer teuren Phase, weil BSFAI nach jeder Änderung neu lädt. Der Wechsel zwischen
+Werktag, Wochenende und Feiertag gilt sofort in voller Höhe. Gebremst wird nur, wie schnell sich der Wert eines
+Tagesprofils ändern darf: höchstens 10 % gegenüber dem letzten Mal an einem solchen Tag.
+
+Wichtig: Die Schieber darüber gehören zur Simulation und wirken erst mit „In BSFAI übernehmen“. Die Schalter im Kasten
+wirken sofort: Beim Einschalten rechnet die Preisampel gleich neu und übernimmt diesen einen Wert, wenn 14 Tage
+beobachtet sind und die übrigen Bremsen es zulassen (je Wert höchstens ein Schritt je Preisstand). Sonst nennt die
+Zeile den Grund. Es sind dieselben Schalter wie auf der Geräteseite der Preisampel. Mindestgewinn und größter Schritt je
+Lauf stellst du weiterhin dort ein. Wer den Kasten nicht möchte, schaltet ihn in den Karteneinstellungen aus
+(„Schalter der Autooptimierung im Simulator anzeigen“, in YAML `show_auto: false`).
 
 ## Bitte beachten
 
